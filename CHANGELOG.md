@@ -2,6 +2,24 @@
 
 Semua perubahan penting proyek ini dicatat di berkas ini.
 
+## [0.5.0] - 2026-12-01
+
+### Diubah
+
+- **Tampilan ditulis ulang mengikuti remote web Tasirin Download
+  Manager** — bahasa visual yang sama persis: palet token (`--primary`
+  `#1565C0`, latar `#F2F4F8`, kartu putih, teks `#1B1F27`), topbar
+  lengket dengan petak merek gradasi + navigasi pill, kartu radius
+  16px dengan bayangan lembut dua lapis, kolom formulir berbingkai
+  `#7588A6` dengan cincin fokus oranye `#E65100`, lencana status
+  semantik (hijau/biru/amber/merah ber-tint), kartu job beraksen kiri
+  berwarna mengikuti status, bilah progres gradasi biru dengan persen
+  di kanan, breadcrumb pill dan petak ikon berkas ber-tint di File
+  Manager, serta favicon + `theme-color` yang sama. Tema gelap token
+  acuan yang sama ikut diterapkan mengikuti `prefers-color-scheme`
+  perangkat. Murni perubahan kulit — route, nama field formulir, dan
+  seluruh perilaku aplikasi tidak berubah.
+
 ## [0.4.0] - 2026-12-01
 
 ### Ditambahkan

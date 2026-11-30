@@ -1,8 +1,10 @@
 """Tasirin Cloud Download — download manager web untuk Koyeb.
 
 Tempel URL → server mengunduh (streaming) → file diunggah ke Google Drive
-pemilik. UI Bahasa Indonesia, tema terang biru-putih, dioptimalkan untuk
-HP (mobile-first, target sentuh besar, tanpa framework CSS/JS eksternal).
+pemilik. UI Bahasa Indonesia dengan bahasa visual yang sama seperti
+remote web Tasirin Download Manager (palet biru #1565C0, kartu putih,
+radius 16px), dioptimalkan untuk HP (mobile-first, target sentuh besar,
+tanpa framework CSS/JS eksternal).
 """
 
 import hashlib
@@ -39,103 +41,240 @@ def sudah_login(request: Request) -> bool:
 
 GAYA = """
 <style>
+  /* Bahasa visual mengikuti remote web Tasirin Download Manager:
+     token warna, radius, bayangan, dan gaya komponen yang sama. */
+  :root{
+    color-scheme:light;
+    --bg:#F2F4F8; --bg-soft:#E8EEF6; --card:#ffffff; --ink:#1B1F27;
+    --muted:#5d6a86; --primary:#1565C0; --primary-2:#0D47A1;
+    --primary-soft:#E3F0FB; --grad:#1565C0;
+    --grad-shadow:rgba(21,101,192,.28);
+    --accent:#F57C00; --focus:#E65100; --focus-ring:#E65100;
+    --green-line:rgba(11,122,67,.35); --primary-line:rgba(21,101,192,.35);
+    --amber-line:rgba(154,95,0,.35); --red-line:rgba(196,40,31,.4);
+    --green:#0b7a43; --green-bg:#e6f6ee;
+    --red:#c4281f; --red-bg:#fdeceb;
+    --amber:#9a5f00; --amber-bg:#fdf3e0;
+    --blue-bg:#E3F0FB; --line:#E5E9F0; --field-line:#7588A6;
+    --radius:16px; --radius-sm:10px;
+    --shadow-sm:0 1px 2px rgba(23,32,58,.06),0 2px 12px rgba(23,32,58,.05);
+    --shadow:0 1px 2px rgba(23,32,58,.04),0 10px 28px rgba(23,32,58,.07);
+    --topbar-bg:#fbfcfe; --track:#e9edf5; --hover-soft:#e3e8f4;
+  }
+  @media (prefers-color-scheme:dark){
+    :root{
+      color-scheme:dark;
+      --bg:#0A0F24; --bg-soft:#0D1738; --card:#141E3D; --ink:#EAF0FF;
+      --muted:#93A5CC; --primary:#42A5F5; --primary-2:#90CAF9;
+      --primary-soft:#16265C; --grad:#1E88E5;
+      --grad-shadow:rgba(30,136,229,.35);
+      --accent:#ff922b; --focus:#ff922b; --focus-ring:#3a2410;
+      --green-line:rgba(102,187,106,.45); --primary-line:rgba(66,165,245,.4);
+      --amber-line:rgba(255,202,40,.45); --red-line:rgba(229,115,115,.45);
+      --green:#66BB6A; --green-bg:#0B2E22;
+      --red:#E57373; --red-bg:#33181C;
+      --amber:#FFCA28; --amber-bg:#33270E;
+      --blue-bg:#16265C; --line:#2A3757; --field-line:#64769F;
+      --shadow-sm:0 1px 2px rgba(0,0,0,.25);
+      --shadow:0 1px 2px rgba(0,0,0,.3),0 10px 28px rgba(0,0,0,.45);
+      --topbar-bg:#0D1738; --track:#1E2A4A; --hover-soft:#1B2748;
+    }
+    body{background:linear-gradient(180deg,var(--primary-soft),
+      var(--bg-soft) 45%,var(--bg));background-attachment:fixed}
+    .pill.aktif{background:#1565C0;color:#fff}
+    button,.tombol{color:#212121}
+    .tombol-putih{color:var(--ink)}
+    .tombol-bahaya{color:#212121}
+    .bar>i{background:linear-gradient(90deg,#42A5F5,var(--primary-2))}
+    .berkas-ikon.ico-arc{background:rgba(84,110,122,.25)}
+  }
   *{box-sizing:border-box}
-  body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
-       background:#eef4fb;color:#16324a;margin:0;line-height:1.5;
-       -webkit-text-size-adjust:100%}
-  .bungkus{max-width:840px;margin:0 auto;padding:0 14px 34px}
-  h1{color:#0b5cad;font-size:26px;margin:18px 0 6px}
-  h2{font-size:19px;margin:4px 0 10px;color:#0b5cad}
-  a{color:#0b5cad}
-  /* Kepala aplikasi + navigasi */
-  .kepala{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;
-          padding:16px 0 6px}
-  .merek{font-size:20px;font-weight:800;color:#0b5cad;margin-right:auto}
+  html{-webkit-text-size-adjust:100%}
+  body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,
+       "Helvetica Neue",Arial,sans-serif;background:var(--bg);
+       color:var(--ink);margin:0;font-size:14px;line-height:1.45;
+       -webkit-font-smoothing:antialiased}
+  .bungkus{max-width:880px;margin:10px auto 0;
+           padding:0 12px calc(34px + env(safe-area-inset-bottom,0px))}
+  h1{font-size:20px;font-weight:800;letter-spacing:-.3px;margin:14px 0 8px}
+  h2{font-size:17px;font-weight:800;letter-spacing:-.2px;margin:2px 0 10px}
+  a{color:var(--primary)}
+  :focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+  /* Topbar lengket + merek (pola .topbar/.brand remote web) */
+  .topbar{position:sticky;top:0;z-index:40;background:var(--topbar-bg);
+          border-bottom:1px solid var(--line);box-shadow:var(--shadow-sm);
+          padding-top:env(safe-area-inset-top,0px)}
+  .topbar-in{max-width:880px;margin:0 auto;padding:12px 16px;display:flex;
+             align-items:center;gap:8px;flex-wrap:wrap}
+  .brand{display:flex;align-items:center;gap:10px;margin-right:auto;
+         text-decoration:none;color:inherit}
+  .brand-mark{width:34px;height:34px;flex:0 0 auto;
+              border-radius:var(--radius-sm);background:var(--grad);
+              color:#fff;display:inline-flex;align-items:center;
+              justify-content:center;box-shadow:0 3px 10px var(--grad-shadow)}
+  .brand-mark svg{width:18px;height:18px;display:block}
+  .brand-word{font-weight:800;font-size:16px;line-height:1.25}
+  .brand-word small{display:block;font-weight:500;font-size:11px;
+                    opacity:.62;letter-spacing:.3px}
+  /* Navigasi pill (pola .pill remote web) */
   .nav{display:flex;flex-wrap:wrap;gap:8px}
-  .nav a{display:inline-flex;align-items:center;min-height:44px;
-         padding:8px 16px;background:#fff;border:1px solid #cfe0f2;
-         border-radius:999px;text-decoration:none;font-weight:600;
-         box-shadow:0 1px 3px rgba(11,92,173,.08)}
-  .nav a.aktif{background:#0b5cad;color:#fff;border-color:#0b5cad}
+  .nav a{display:inline-flex;align-items:center;gap:6px;min-height:44px;
+         padding:10px 14px;border-radius:999px;border:1px solid var(--line);
+         background:var(--card);color:var(--ink);font-size:13px;
+         font-weight:600;text-decoration:none;transition:all .15s ease}
+  .nav a:hover{border-color:var(--primary);color:var(--primary);
+               background:var(--primary-soft)}
+  .nav a.aktif{background:var(--grad);border-color:transparent;color:#fff;
+               box-shadow:0 4px 12px var(--grad-shadow)}
+  .nav a.aktif:hover{filter:brightness(1.08);color:#fff}
   /* Kartu */
-  .kartu{background:#fff;border:1px solid #d7e6f5;border-radius:14px;
-         padding:18px;margin:14px 0;box-shadow:0 2px 10px rgba(11,92,173,.09)}
-  .peringatan{background:#fff8e1;border-color:#ecd28a}
-  .bahaya{background:#fdecec;border-color:#f0b4b4}
-  .info{background:#e8f3fe;border-color:#bcd9f7}
+  .kartu{background:var(--card);border:1px solid var(--line);
+         border-radius:var(--radius);padding:16px;margin:12px 0;
+         box-shadow:var(--shadow)}
+  .peringatan{background:var(--amber-bg);border-color:var(--amber-line);
+              box-shadow:var(--shadow-sm)}
+  .bahaya{background:var(--red-bg);border-color:var(--red-line);
+          box-shadow:var(--shadow-sm)}
+  .info{background:var(--primary-soft);border-color:var(--primary-line);
+        box-shadow:var(--shadow-sm)}
   /* Formulir: target sentuh besar, teks 16px mencegah zoom otomatis */
   label{display:block;font-weight:600;margin:10px 0 2px}
   input[type=text],input[type=password],input[type=url],select{
-    width:100%;min-height:48px;padding:12px;font-size:16px;color:#16324a;
-    border:1px solid #b9cfe6;border-radius:10px;margin:4px 0 10px;
-    background:#fff}
-  button,.tombol{background:#0b5cad;color:#fff;border:0;border-radius:10px;
-    min-height:48px;padding:12px 20px;font-size:16px;font-weight:600;
-    cursor:pointer;text-decoration:none;display:inline-flex;
-    align-items:center;justify-content:center;gap:6px}
-  button:active,.tombol:active{background:#094d8f}
-  .tombol-kecil{min-height:44px;padding:8px 14px;font-size:14px;
-    border-radius:9px}
-  .tombol-putih{background:#fff;color:#0b5cad;border:1px solid #b9cfe6}
-  .tombol-bahaya{background:#c62828}
+    width:100%;min-height:48px;padding:12px;font-size:16px;color:var(--ink);
+    border:1px solid var(--field-line);border-radius:var(--radius-sm);
+    margin:4px 0 10px;background:var(--bg);
+    transition:border-color .15s ease,box-shadow .15s ease}
+  input:focus,select:focus{outline:none;border-color:var(--focus);
+    box-shadow:0 0 0 3px var(--focus-ring)}
+  input::placeholder{color:var(--muted);opacity:1}
+  button,.tombol{background:var(--primary);color:#fff;border:0;
+    border-radius:var(--radius-sm);min-height:48px;padding:12px 20px;
+    font-size:15px;font-weight:700;cursor:pointer;text-decoration:none;
+    display:inline-flex;align-items:center;justify-content:center;gap:6px;
+    box-shadow:0 2px 6px var(--grad-shadow);transition:all .15s ease}
+  button:hover,.tombol:hover{background:var(--primary-2)}
+  .tombol-kecil{min-height:44px;padding:8px 14px;font-size:13px;
+    font-weight:700;border-radius:999px}
+  .tombol-putih{background:var(--bg-soft);color:var(--ink);
+    border:1px solid var(--line);box-shadow:none}
+  .tombol-putih:hover{background:var(--hover-soft)}
+  .tombol-bahaya{background:var(--red);box-shadow:none}
+  .tombol-bahaya:hover{background:var(--red);filter:brightness(1.1)}
   form.inline{display:inline}
-  /* Daftar job sebagai kartu */
-  .job{border:1px solid #e2ecf7;border-radius:12px;padding:13px 14px;
-       margin:10px 0;background:#fbfdff}
-  .job-nama{font-weight:700;word-break:break-word}
-  .bar{height:10px;background:#dcebf9;border-radius:5px;overflow:hidden;
-       margin:8px 0 4px}
-  .bar>i{display:block;height:100%;background:#0b5cad}
-  /* Lencana status */
-  .badge{display:inline-block;padding:2px 11px;border-radius:999px;
-         font-size:12px;font-weight:700;vertical-align:middle}
-  .badge-antre{background:#eceff1;color:#546e7a}
-  .badge-jalan{background:#dbeafe;color:#0b5cad}
-  .badge-selesai{background:#dcf2e5;color:#0a7a42}
-  .badge-gagal{background:#fde8e8;color:#b00020}
-  /* File Manager */
-  .crumb{display:flex;flex-wrap:wrap;gap:6px;align-items:center;
-         margin:6px 0 12px}
-  .crumb a{display:inline-flex;align-items:center;min-height:40px;
-           padding:6px 13px;background:#eef4fb;border:1px solid #cfe0f2;
-           border-radius:999px;text-decoration:none;font-weight:600}
-  .crumb .pisah{color:#789}
-  .berkas{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;
-          border:1px solid #e2ecf7;border-radius:12px;padding:12px 14px;
-          margin:9px 0;background:#fff}
-  .berkas-ikon{font-size:27px;line-height:1}
+  /* Daftar job sebagai kartu (pola li.item remote web: aksen kiri
+     berwarna mengikuti status) */
+  .job{border:1px solid var(--line);border-left:3px solid var(--line);
+       border-radius:var(--radius);padding:12px 14px;margin:10px 0;
+       background:var(--card)}
+  .job.st-jalan{border-left-color:var(--primary)}
+  .job.st-selesai{border-left-color:var(--green)}
+  .job.st-gagal{border-left-color:var(--red)}
+  .job.st-antre{border-left-color:var(--amber)}
+  .job-nama{font-weight:700;font-size:14px;word-break:break-word}
+  .bar-wrap{display:flex;align-items:center;gap:6px;margin-top:4px}
+  .bar{height:6px;flex:1;background:var(--track);border-radius:999px;
+       overflow:hidden}
+  .bar>i{display:block;height:100%;border-radius:999px;
+         background:linear-gradient(90deg,#64B5F6,var(--primary));
+         transition:width .6s cubic-bezier(.4,0,.2,1)}
+  .bar-pct{flex:0 0 auto;min-width:38px;text-align:right;font-size:12px;
+           font-weight:700;color:var(--primary);
+           font-variant-numeric:tabular-nums}
+  /* Lencana status (pola .badge remote web) */
+  .badge{display:inline-block;padding:2px 10px;border-radius:999px;
+         font-size:11px;font-weight:700;vertical-align:middle}
+  .badge-antre{background:var(--bg-soft);color:var(--muted);
+               border:1px solid var(--line)}
+  .badge-jalan{background:var(--blue-bg);color:var(--primary);
+               border:1px solid var(--primary-line)}
+  .badge-selesai{background:var(--green-bg);color:var(--green);
+                 border:1px solid var(--green-line)}
+  .badge-gagal{background:var(--red-bg);color:var(--red);
+               border:1px solid var(--red-line)}
+  /* File Manager: breadcrumb pill (pola .fs-path/.fs-crumb) */
+  .crumb{display:flex;flex-wrap:wrap;align-items:center;gap:4px;
+         background:var(--card);border:1px solid var(--line);
+         border-radius:var(--radius-sm);padding:4px 8px;margin:6px 0 12px}
+  .crumb a{display:inline-flex;align-items:center;min-height:44px;
+           padding:6px 12px;background:var(--bg-soft);
+           border:1px solid var(--line);border-radius:999px;
+           text-decoration:none;font-weight:600;font-size:13px;
+           color:var(--muted)}
+  .crumb a:hover{color:var(--primary);border-color:var(--primary)}
+  .crumb a:last-of-type{background:var(--primary-soft);
+           color:var(--primary)}
+  .crumb .pisah{color:var(--muted);opacity:.55;font-size:10px;padding:0 1px}
+  /* Baris berkas (pola .fs-row + .fs-ico remote web) */
+  .berkas{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;
+          background:var(--card);border:1px solid var(--line);
+          border-radius:var(--radius);padding:10px 12px;margin:9px 0;
+          transition:border-color .15s ease,box-shadow .15s ease}
+  .berkas:hover{box-shadow:var(--shadow-sm)}
+  .berkas-ikon{flex:0 0 38px;height:38px;border-radius:var(--radius-sm);
+          display:inline-flex;align-items:center;justify-content:center;
+          font-size:18px;background:var(--bg-soft);
+          border:1px solid var(--line)}
+  .berkas-ikon.ico-folder{background:var(--blue-bg);border-color:transparent}
+  .berkas-ikon.ico-arc{background:#eceff1;border-color:transparent}
   .berkas-info{flex:1 1 180px;min-width:0}
-  .berkas-nama{font-weight:700;word-break:break-word}
-  .berkas-nama a{text-decoration:none}
+  .berkas-nama{font-weight:700;font-size:13px;word-break:break-word}
+  .berkas-nama a{text-decoration:none;color:var(--ink)}
+  .berkas-nama a:hover{color:var(--primary)}
   .aksi{display:flex;flex-wrap:wrap;gap:8px}
-  .kecil{font-size:13px;color:#56707f}
-  code{background:#eef4fb;padding:1px 5px;border-radius:4px;
+  .kecil{font-size:12px;color:var(--muted)}
+  code{background:var(--bg-soft);padding:1px 5px;border-radius:6px;
        word-break:break-all}
-  .gagal{color:#b00020}.selesai{color:#0a7a42}
+  .gagal{color:var(--red)}.selesai{color:var(--green)}
+  /* Halaman masuk: merek terpusat di atas kartu */
+  .masuk{max-width:420px;margin:6vh auto 0;text-align:center}
+  .masuk .brand-mark{width:52px;height:52px;border-radius:14px}
+  .masuk .brand-mark svg{width:28px;height:28px}
+  .masuk h1{margin:12px 0 2px}
+  .masuk .sub{color:var(--muted);font-size:13px;margin-bottom:6px}
+  .masuk .kartu{text-align:left}
+  .masuk button{width:100%}
   @media (max-width:560px){
-    .bungkus{padding:0 10px 28px}
-    .kartu{padding:15px}
-    h1{font-size:23px}
+    .bungkus{padding:0 10px calc(28px + env(safe-area-inset-bottom,0px))}
+    .kartu{padding:14px}
     .aksi{width:100%}
   }
 </style>
 """
 
 
+_SVG_UNDUH = (
+    "<svg viewBox='0 0 24 24' aria-hidden='true'>"
+    "<path d='M12 5v8.6l3.2-3.2 1.4 1.4L12 17.4l-4.6-4.6 1.4-1.4"
+    "L12 13.6V5z' fill='#fff'/></svg>"
+)
+
+_FAVICON = (
+    "<link rel='icon' href=\"data:image/svg+xml,%3Csvg "
+    "xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E"
+    "%3Crect width='24' height='24' rx='6' fill='%231565C0'/%3E"
+    "%3Cpath d='M12 5v8.6l3.2-3.2 1.4 1.4L12 17.4l-4.6-4.6 1.4-1.4"
+    "L12 13.6V5z' fill='%23fff'/%3E%3C/svg%3E\">"
+)
+
+
 def _kepala(aktif: str) -> str:
-    """Kepala aplikasi + navigasi (Unduh / File Manager / Keluar)."""
+    """Topbar lengket + navigasi pill (Unduh / File Manager / Keluar),
+    mengikuti pola .topbar/.brand/.pill remote web Download Manager."""
     keluar = (
         "<a href='/logout'>Keluar</a>" if APP_PASSWORD else ""
     )
     return (
-        "<header class='kepala'>"
-        "<div class='merek'>☁️ Tasirin Cloud Download</div>"
+        "<header class='topbar'><div class='topbar-in'>"
+        "<span class='brand'>"
+        f"<span class='brand-mark'>{_SVG_UNDUH}</span>"
+        "<span class='brand-word'>Tasirin Cloud Download"
+        "<small>Unduh ke Google Drive</small></span></span>"
         "<nav class='nav'>"
         f"<a href='/'{' class=\"aktif\"' if aktif == 'unduh' else ''}>"
         "⬇️ Unduh</a>"
         f"<a href='/files'{' class=\"aktif\"' if aktif == 'files' else ''}>"
         "🗂️ File Manager</a>"
-        f"{keluar}</nav></header>"
+        f"{keluar}</nav></div></header>"
     )
 
 
@@ -147,9 +286,11 @@ def halaman(
     return HTMLResponse(
         f"<!doctype html><html lang='id'><head><meta charset='utf-8'>"
         f"{extra_head}"
-        f"<meta name='viewport' content='width=device-width,initial-scale=1'>"
+        f"<meta name='viewport' content='width=device-width,"
+        f"initial-scale=1,viewport-fit=cover'>"
+        f"<meta name='theme-color' content='#fbfcfe'>{_FAVICON}"
         f"<title>{html.escape(judul)}</title>{GAYA}</head>"
-        f"<body><div class='bungkus'>{kepala}<main>{isi}</main>"
+        f"<body>{kepala}<div class='bungkus'><main>{isi}</main>"
         f"</div></body></html>"
     )
 
@@ -224,8 +365,9 @@ def kartu_job(daftar_job: list) -> tuple[str, bool]:
             ada_aktif = True
         if j.persen is not None:
             progres = (
-                f"<div class='bar'><i style='width:{j.persen:.0f}%'></i></div>"
-                f"{j.persen:.0f}%"
+                f"<div class='bar-wrap'><div class='bar'>"
+                f"<i style='width:{j.persen:.0f}%'></i></div>"
+                f"<span class='bar-pct'>{j.persen:.0f}%</span></div>"
             )
         else:
             progres = format_ukuran(j.terunggah)
@@ -263,7 +405,8 @@ def kartu_job(daftar_job: list) -> tuple[str, bool]:
                 f"{html.escape(j.url)}<br>📁 {tujuan}"
             )
         baris.append(
-            f"<div class='job'><span class='job-nama'>{nama}</span> "
+            f"<div class='job st-{j.status}'><span class='job-nama'>"
+            f"{nama}</span> "
             f"<span class='badge badge-{j.status}'>{j.status}</span><br>"
             f"<span class='kecil'>{sumber}</span>"
             f"{progres}<br><span class='kecil'>{detail}</span></div>"
@@ -289,15 +432,24 @@ async def healthz():
     return JSONResponse({"status": "ok"})
 
 
+def _merek_masuk() -> str:
+    """Merek terpusat untuk halaman tanpa topbar (login & sandi salah)."""
+    return (
+        f"<span class='brand-mark'>{_SVG_UNDUH}</span>"
+        "<h1>Tasirin Cloud Download</h1>"
+        "<p class='sub'>Unduh ke Google Drive</p>"
+    )
+
+
 @app.get("/login", response_class=HTMLResponse)
 async def form_login():
     return halaman(
         "Masuk — Tasirin Cloud Download",
-        "<h1>☁️ Tasirin Cloud Download</h1>"
-        "<div class='kartu'><form method='post' action='/login'>"
+        "<div class='masuk'>" + _merek_masuk()
+        + "<div class='kartu'><form method='post' action='/login'>"
         "<label>Sandi aplikasi</label>"
         "<input type='password' name='password' required autofocus>"
-        "<button type='submit'>Masuk</button></form></div>",
+        "<button type='submit'>Masuk</button></form></div></div>",
     )
 
 
@@ -312,9 +464,9 @@ async def proses_login(password: str = Form(...)):
         return resp
     return halaman(
         "Sandi salah",
-        "<h1>☁️ Tasirin Cloud Download</h1>"
-        "<div class='kartu bahaya'><p>Sandi salah. "
-        "<a href='/login'>Coba lagi</a></p></div>",
+        "<div class='masuk'>" + _merek_masuk()
+        + "<div class='kartu bahaya'><p>Sandi salah. "
+        "<a href='/login'>Coba lagi</a></p></div></div>",
     )
 
 
@@ -518,12 +670,14 @@ def _ke_files(folder: str, pesan: str) -> RedirectResponse:
     return RedirectResponse(url, status_code=303)
 
 
-def _ikon_berkas(entri: dict) -> str:
+def _ikon_berkas(entri: dict) -> tuple[str, str]:
+    """(emoji, kelas petak ikon) mengikuti pola .fs-ico remote web:
+    folder ber-tint biru, arsip ber-tint abu, berkas lain netral."""
     if entri["folder"]:
-        return "📁"
+        return "📁", "ico-folder"
     if ekstrak.arsip_dikenal(entri["name"]):
-        return "🗜️"
-    return "📄"
+        return "🗜️", "ico-arc"
+    return "📄", ""
 
 
 @app.get("/files", response_class=HTMLResponse)
@@ -599,7 +753,7 @@ async def file_manager(request: Request, folder: str = "", pesan: str = ""):
 
     potongan = []
     for entri in isi:
-        ikon = _ikon_berkas(entri)
+        ikon, kelas_ikon = _ikon_berkas(entri)
         nama_esc = html.escape(entri["name"])
         meta = []
         if not entri["folder"] and entri["size"] is not None:
@@ -656,7 +810,7 @@ async def file_manager(request: Request, folder: str = "", pesan: str = ""):
         )
         potongan.append(
             "<div class='berkas'>"
-            f"<div class='berkas-ikon'>{ikon}</div>"
+            f"<div class='berkas-ikon {kelas_ikon}'>{ikon}</div>"
             f"<div class='berkas-info'><div class='berkas-nama'>"
             f"{nama_teks}</div>"
             f"<div class='kecil'>{html.escape(meta_teks)}</div></div>"
