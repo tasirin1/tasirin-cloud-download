@@ -2,6 +2,30 @@
 
 Semua perubahan penting proyek ini dicatat di berkas ini.
 
+## [0.4.0] - 2026-12-01
+
+### Ditambahkan
+
+- **Ekstrak `.rar` dan `.7z`** di File Manager lewat biner `7z` dari
+  paket `p7zip-full` yang kini dipasang di image Docker. Daftar isi
+  dibaca lewat `7z l -slt`; entri path traversal/absolut dan symlink
+  ditolak sama seperti jalur pustaka standar. Arsip terproteksi kata
+  sandi gagal dengan pesan jujur (fitur kata sandi tidak didukung),
+  dan bila `7z` tidak tersedia di server job gagal rapi dengan pesan
+  yang jelas — bukan traceback.
+
+### Diubah
+
+- **Ekstrak kini per berkas dan hemat disk** (semua format): satu
+  berkas hasil diekstrak ke folder sementara → diunggah ke Drive →
+  berkas sementaranya dihapus → lanjut berkas berikutnya. Disk
+  sementara tidak lagi menampung seluruh hasil ekstrak sekaligus;
+  puncaknya = ukuran arsip + berkas hasil terbesar yang sedang
+  diunggah.
+- Batas total hasil ekstrak naik dari 500 MB menjadi **4 GB** per
+  arsip (batas jumlah tetap 500 berkas). Bila batas tercapai di
+  tengah, job berhenti rapi dan ringkasannya melaporkan hasilnya.
+
 ## [0.3.0] - 2026-12-01
 
 ### Ditambahkan

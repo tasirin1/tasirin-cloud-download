@@ -111,27 +111,40 @@ menampilkan isi Google Drive pemilik:
 - **Hapus**: memindahkan berkas/folder ke **sampah Drive** (bukan hapus
   permanen — masih bisa dipulihkan dari sampah), dengan konfirmasi
   di browser.
-- **Ekstrak arsip**: untuk berkas `.zip`, `.tar`, `.tar.gz`, `.tgz`.
-  Arsip diunduh ke berkas sementara server, diekstrak, lalu tiap berkas
-  hasil diunggah ke folder baru bernama `<nama-arsip>_extracted` di
-  folder yang sama dengan arsipnya (subfolder mengikuti struktur di
-  dalam arsip). Berjalan sebagai job latar pada antrean yang sama
-  (maks 2 paralel) dan tampil di daftar tugas halaman utama maupun
-  File Manager. Berkas sementara selalu dihapus sesudah job selesai
-  atau gagal.
+- **Ekstrak arsip**: untuk berkas `.zip`, `.tar`, `.tar.gz`, `.tgz`,
+  `.rar`, `.7z`. Arsip diunduh ke berkas sementara server, lalu
+  diekstrak **per berkas**: satu berkas hasil diekstrak → diunggah ke
+  folder baru bernama `<nama-arsip>_extracted` di folder yang sama
+  dengan arsipnya (subfolder mengikuti struktur di dalam arsip) →
+  berkas sementaranya dihapus → lanjut berkas berikutnya. Berjalan
+  sebagai job latar pada antrean yang sama (maks 2 paralel) dan
+  tampil di daftar tugas halaman utama maupun File Manager. Berkas
+  sementara selalu dihapus sesudah job selesai atau gagal.
 
 Batas dan keamanan ekstrak:
 
 - Maks **500 berkas** per arsip dan total hasil ekstrak maks
-  **500 MB**; entri yang melewati batas dilewati dan dilaporkan di
-  ringkasan hasil job.
+  **4 GB**; bila batas total tercapai di tengah, job berhenti rapi
+  dan ringkasan hasil job melaporkan berapa berkas yang sudah
+  terunggah dan entri yang dilewati.
 - Entri berbahaya ditolak: path traversal (`../`), path absolut, dan
   symlink/tautan di dalam arsip tidak pernah diekstrak; ekstrak tidak
   pernah menulis di luar folder sementara khusus job itu.
-- Format yang **tidak didukung**: `.rar`, `.7z`, `.tar.bz2`, `.tar.xz`
-  (UI menampilkan keterangan "format arsip belum didukung"). Ekstrak
-  hanya memakai pustaka standar Python (`zipfile`/`tarfile`) — tidak
-  ada alat eksternal yang dipasang.
+- `.zip`/`.tar`/`.tar.gz`/`.tgz` diekstrak dengan pustaka standar
+  Python (`zipfile`/`tarfile`); `.rar`/`.7z` diekstrak dengan biner
+  **`7z`** dari paket `p7zip-full` yang dipasang di image Docker
+  (lihat Dockerfile). Bila `7z` tidak tersedia di server, job
+  `.rar`/`.7z` gagal rapi dengan pesan yang jelas.
+- Arsip **terproteksi kata sandi tidak didukung** — job gagal dengan
+  pesan jujur bahwa arsip berlapis kata sandi tidak bisa diekstrak.
+- Format yang **tidak didukung**: `.tar.bz2`, `.tar.xz`, dan format
+  arsip lain di luar daftar di atas (UI menampilkan keterangan
+  "format arsip belum didukung").
+- **Catatan disk jujur**: karena alurnya per berkas, puncak pemakaian
+  disk sementara selama satu job ekstrak = ukuran arsip itu sendiri
+  + berkas hasil terbesar yang sedang diunggah (bukan seluruh hasil
+  ekstrak). Arsip yang sangat besar tetap bergantung pada ruang disk
+  sementara yang disediakan Koyeb untuk menampung arsipnya.
 
 ## Catatan jujur (batasan v1)
 

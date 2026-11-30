@@ -20,7 +20,7 @@ from . import drive, ekstrak
 
 USER_AGENT = (
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
-    "(KHTML, like Gecko) Chrome/126.0 Safari/537.36 TasirinCloudDownload/0.3.0"
+    "(KHTML, like Gecko) Chrome/126.0 Safari/537.36 TasirinCloudDownload/0.4.0"
 )
 
 MAKS_PARALEL = 2
@@ -173,7 +173,7 @@ def _nama_folder_hasil(arsip_nama: str) -> str:
     arsip dibuang, termasuk ekstensi ganda .tar.gz)."""
     dasar = arsip_nama or "arsip"
     bawah = dasar.lower()
-    for ekst in (".tar.gz", ".tgz", ".zip", ".tar"):
+    for ekst in (".tar.gz", ".tgz", ".zip", ".tar", ".rar", ".7z"):
         if bawah.endswith(ekst):
             dasar = dasar[: -len(ekst)]
             break
@@ -182,9 +182,12 @@ def _nama_folder_hasil(arsip_nama: str) -> str:
 
 
 async def _proses_ekstrak(job: Job):
-    """Satu job ekstrak: unduh arsip dari Drive → ekstrak aman di folder
-    sementara server → unggah hasil ke folder '<nama>_extracted' di
-    folder yang sama dengan arsip → folder sementara dihapus."""
+    """Satu job ekstrak: unduh arsip dari Drive, lalu PER ENTRI —
+    ekstrak satu berkas ke folder sementara → unggah ke folder
+    '<nama>_extracted' di folder yang sama dengan arsip → hapus berkas
+    sementaranya → lanjut entri berikutnya. Disk sementara tidak pernah
+    menampung seluruh hasil ekstrak sekaligus (hemat disk untuk arsip
+    besar); folder sementara selalu dihapus di akhir."""
     if not drive.terhubung():
         raise RuntimeError(
             "Google Drive belum terhubung — isi GOOGLE_CLIENT_ID, "
@@ -205,36 +208,22 @@ async def _proses_ekstrak(job: Job):
         job.total = int(ukuran) if ukuran and ukuran.isdigit() else None
 
         dir_sementara = tempfile.mkdtemp(prefix="tcd-ekstrak-")
+        nama_folder = _nama_folder_hasil(job.arsip_nama)
+        folder_hasil: str | None = None
+        berhasil = 0
+        dilewati: list[tuple[str, str]] = []
+        berhenti = ""
         try:
             path_arsip = os.path.join(dir_sementara, "arsip.bin")
             job.terunduh = await drive.unduh_berkas(
                 client, access_token, job.arsip_id, path_arsip
             )
 
-            dir_hasil = os.path.join(dir_sementara, "hasil")
-            hasil = await asyncio.to_thread(
-                ekstrak.ekstrak_arsip, path_arsip, job.arsip_nama, dir_hasil
-            )
-            if not hasil["berhasil"]:
-                alasan = "; ".join(
-                    f"{n} ({a})" for n, a in hasil["dilewati"][:3]
-                )
-                raise RuntimeError(
-                    "Tidak ada berkas yang bisa diekstrak dari arsip ini."
-                    + (f" Dilewati: {alasan}" if alasan else "")
-                )
-
-            # Folder hasil di folder yang sama dengan arsip sumber.
-            nama_folder = _nama_folder_hasil(job.arsip_nama)
-            folder_hasil = await drive.buat_folder(
-                client, access_token, nama_folder, job.folder_induk
-            )
-            drive.batalkan_cache_folder()
-
-            # Unggah tiap berkas; subfolder dibuat mengikuti struktur arsip.
-            job.total = hasil["total_ukuran"]
+            # Tahap unggah: total hasil ekstrak belum diketahui di muka,
+            # jadi persen dimatikan (UI menampilkan byte terunggah saja).
+            job.total = None
             job.terunggah = 0
-            cache_subfolder: dict[str, str] = {"": folder_hasil}
+            cache_subfolder: dict[str, str] = {}
 
             async def pastikan_subfolder(rel_dir: str) -> str:
                 if rel_dir in cache_subfolder:
@@ -251,19 +240,59 @@ async def _proses_ekstrak(job: Job):
                 job.terunggah += n
                 job.catat_kecepatan()
 
-            for rel in hasil["berhasil"]:
+            iterator = ekstrak.iter_ekstrak(
+                path_arsip,
+                job.arsip_nama,
+                os.path.join(dir_sementara, "kerja"),
+            )
+            while True:
+                # Ekstrak satu entri berjalan di thread (kerja blokir:
+                # baca arsip / panggil 7z); unggahnya tetap async.
+                ev = await asyncio.to_thread(next, iterator, None)
+                if ev is None:
+                    break
+                if ev["tipe"] == "lewat":
+                    dilewati.append((ev["nama"], ev["alasan"]))
+                    continue
+                if ev["tipe"] == "berhenti":
+                    berhenti = ev["alasan"]
+                    break
+                # Folder hasil dibuat malas — hanya bila benar-benar
+                # ada berkas yang bisa diunggah.
+                if folder_hasil is None:
+                    folder_hasil = await drive.buat_folder(
+                        client, access_token, nama_folder, job.folder_induk
+                    )
+                    drive.batalkan_cache_folder()
+                    cache_subfolder[""] = folder_hasil
+                rel = ev["rel"]
                 rel_dir, _, nama_berkas = rel.rpartition("/")
                 tujuan_id = await pastikan_subfolder(rel_dir)
-                await drive.unggah_berkas_lokal(
-                    client,
-                    access_token,
-                    os.path.join(dir_hasil, *rel.split("/")),
-                    nama_berkas,
-                    tujuan_id,
-                    on_progres=progres,
-                )
+                try:
+                    await drive.unggah_berkas_lokal(
+                        client,
+                        access_token,
+                        ev["path"],
+                        nama_berkas,
+                        tujuan_id,
+                        on_progres=progres,
+                    )
+                finally:
+                    # Hemat disk: berkas hasil entri ini langsung dibuang
+                    # sesudah diunggah, sebelum entri berikutnya diekstrak.
+                    os.unlink(ev["path"])
+                berhasil += 1
         finally:
             shutil.rmtree(dir_sementara, ignore_errors=True)
+
+    if berhasil == 0:
+        alasan = "; ".join(f"{n} ({a})" for n, a in dilewati[:3])
+        if berhenti:
+            alasan = (alasan + "; " if alasan else "") + berhenti
+        raise RuntimeError(
+            "Tidak ada berkas yang bisa diekstrak dari arsip ini."
+            + (f" Dilewati: {alasan}" if alasan else "")
+        )
 
     job.status = "selesai"
     job.kecepatan = 0.0
@@ -271,14 +300,16 @@ async def _proses_ekstrak(job: Job):
         f"https://drive.google.com/drive/folders/{folder_hasil}"
     )
     ringkas = (
-        f"{len(hasil['berhasil'])} berkas diekstrak ke folder "
-        f"'{nama_folder}' ({format_ukuran_lokal(hasil['total_ukuran'])})"
+        f"{berhasil} berkas diekstrak ke folder "
+        f"'{nama_folder}' ({format_ukuran_lokal(job.terunggah)})"
     )
-    if hasil["dilewati"]:
+    if dilewati:
         ringkas += (
-            f"; {len(hasil['dilewati'])} entri dilewati "
-            "(batas jumlah/ukuran atau keamanan)"
+            f"; {len(dilewati)} entri dilewati "
+            "(batas jumlah berkas atau keamanan)"
         )
+    if berhenti:
+        ringkas += f"; berhenti lebih awal: {berhenti}"
     job.catatan = ringkas
 
 

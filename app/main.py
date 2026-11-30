@@ -631,7 +631,8 @@ async def file_manager(request: Request, folder: str = "", pesan: str = ""):
             elif ekstrak.arsip_dikenal(entri["name"]):
                 aksi.append(
                     "<span class='kecil'>format arsip belum didukung "
-                    "(yang bisa: .zip, .tar, .tar.gz, .tgz)</span>"
+                    "(yang bisa: .zip, .tar, .tar.gz, .tgz, .rar, "
+                    ".7z)</span>"
                 )
             tautan_unduh = entri["webContentLink"] or (
                 "https://drive.google.com/uc?id="
@@ -663,10 +664,11 @@ async def file_manager(request: Request, folder: str = "", pesan: str = ""):
         )
     bagian.append("".join(potongan))
     bagian.append(
-        "<p class='kecil'>Ekstrak arsip (.zip, .tar, .tar.gz, .tgz) "
-        "berjalan sebagai tugas latar: hasil diunggah ke folder "
+        "<p class='kecil'>Ekstrak arsip (.zip, .tar, .tar.gz, .tgz, "
+        ".rar, .7z) berjalan sebagai tugas latar: hasil diunggah ke "
+        "folder "
         "<code>&lt;nama-arsip&gt;_extracted</code> di folder yang sama, "
-        "maks 500 berkas dan total maks 500 MB. Hapus = pindah ke "
+        "maks 500 berkas dan total maks 4 GB. Hapus = pindah ke "
         "sampah Drive (bukan hapus permanen).</p></div>"
     )
 
@@ -707,7 +709,7 @@ async def files_ekstrak(
         return _ke_files(
             folder,
             f"Format arsip {nama} belum didukung — yang bisa diekstrak: "
-            ".zip, .tar, .tar.gz, .tgz.",
+            ".zip, .tar, .tar.gz, .tgz, .rar, .7z.",
         )
     induk = (info.get("parents") or [""])[0]
     jobs.tambah_ekstrak(info["id"], nama, induk)
