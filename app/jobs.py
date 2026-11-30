@@ -9,7 +9,7 @@ import re
 import time
 import uuid
 from dataclasses import dataclass, field
-from urllib.parse import unquote, urlparse
+from urllib.parse import unquote, unquote_to_bytes, urlparse
 
 import httpx
 
@@ -17,7 +17,7 @@ from . import drive
 
 USER_AGENT = (
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
-    "(KHTML, like Gecko) Chrome/126.0 Safari/537.36 TasirinCloudDownload/0.1.0"
+    "(KHTML, like Gecko) Chrome/126.0 Safari/537.36 TasirinCloudDownload/0.2.0"
 )
 
 MAKS_PARALEL = 2
@@ -27,6 +27,11 @@ MAKS_PARALEL = 2
 class Job:
     url: str
     nama_file: str = ""
+    folder_id: str = ""  # ID folder Drive tujuan; kosong = root My Drive
+    folder_nama: str = ""  # nama folder tujuan untuk ditampilkan di UI
+    # Nama sementara dari URL — ditampilkan selagi nama asli (dari header
+    # respons) belum diketahui; digantikan nama_file begitu terdeteksi.
+    nama_sementara: str = ""
     id: str = field(default_factory=lambda: uuid.uuid4().hex[:10])
     status: str = "antre"  # antre | jalan | selesai | gagal
     total: int | None = None
@@ -61,29 +66,76 @@ DAFTAR: dict[str, Job] = {}
 ANTREAN: asyncio.Queue = asyncio.Queue()
 
 
-def tambah(url: str, nama_file: str) -> Job:
-    job = Job(url=url, nama_file=nama_file.strip())
+def tambah(
+    url: str, nama_file: str, folder_id: str = "", folder_nama: str = ""
+) -> Job:
+    job = Job(
+        url=url,
+        nama_file=nama_file.strip(),
+        folder_id=folder_id.strip(),
+        folder_nama=folder_nama.strip(),
+    )
+    if not job.nama_file:
+        job.nama_sementara = _bersihkan_nama(_nama_dari_url(url))
     DAFTAR[job.id] = job
     ANTREAN.put_nowait(job)
     return job
 
 
 def _nama_dari_url(url: str) -> str:
+    """Nama file dari path URL (persen-decode); "" bila path tak bernama."""
     path = unquote(urlparse(url).path)
-    nama = path.rsplit("/", 1)[-1].strip()
-    return nama or "unduhan.bin"
+    return path.rsplit("/", 1)[-1].strip()
 
 
 def _nama_dari_disposition(header: str) -> str:
-    m = re.search(r'filename\*?=(?:UTF-8\'\')?"?([^";]+)"?', header or "")
+    """Nama file dari header Content-Disposition.
+
+    Urutan: `filename*=UTF-8''...` (RFC 5987, decode persen + charset)
+    didahulukan, lalu `filename="..."`, lalu `filename=...` polos.
+    """
+    if not header:
+        return ""
+    m = re.search(r"filename\*\s*=\s*([^;]+)", header, re.IGNORECASE)
     if m:
-        return unquote(m.group(1)).strip()
+        nilai = m.group(1).strip().strip('"')
+        charset, _, sisa = nilai.partition("'")
+        _lang, _, mentah = sisa.partition("'")
+        if not mentah:  # bentuk tanpa penanda bahasa: charset''data
+            mentah = sisa
+        try:
+            hasil = unquote_to_bytes(mentah).decode(
+                charset or "utf-8", errors="replace"
+            ).strip()
+        except (LookupError, ValueError):
+            hasil = unquote(mentah).strip()
+        if hasil:
+            return hasil
+    m = re.search(r'filename\s*=\s*"([^"]+)"', header, re.IGNORECASE)
+    if m:
+        return m.group(1).strip()
+    m = re.search(r"filename\s*=\s*([^;]+)", header, re.IGNORECASE)
+    if m:
+        return unquote(m.group(1).strip().strip('"')).strip()
     return ""
 
 
+PANJANG_MAKS_NAMA = 180
+
+
 def _bersihkan_nama(nama: str) -> str:
-    nama = nama.replace("/", "_").replace("\\", "_").strip()
-    return nama or "unduhan.bin"
+    """Sanitasi nama file: buang pemisah path, karakter kontrol, dan
+    awalan titik berbahaya; batasi ±180 karakter tanpa memotong ekstensi
+    bila bisa. "" tetap "" (fallback diputuskan pemanggil)."""
+    nama = re.sub(r"[/\\\x00-\x1f\x7f]", "_", nama or "")
+    nama = nama.strip().lstrip(".").strip()
+    if len(nama) > PANJANG_MAKS_NAMA:
+        batang, titik, ekst = nama.rpartition(".")
+        if titik and ekst and len(ekst) <= 10:
+            nama = batang[: PANJANG_MAKS_NAMA - len(ekst) - 1] + "." + ekst
+        else:
+            nama = nama[:PANJANG_MAKS_NAMA]
+    return nama
 
 
 async def _proses(job: Job):
@@ -108,10 +160,18 @@ async def _proses(job: Job):
             job.total = int(panjang) if panjang and panjang.isdigit() else None
 
             if not job.nama_file:
-                job.nama_file = _nama_dari_disposition(
-                    resp.headers.get("Content-Disposition", "")
-                ) or _nama_dari_url(job.url)
-            job.nama_file = _bersihkan_nama(job.nama_file)
+                # Auto-deteksi: Content-Disposition menang atas nama URL;
+                # fallback terakhir nama buatan berstempel waktu.
+                job.nama_file = (
+                    _nama_dari_disposition(
+                        resp.headers.get("Content-Disposition", "")
+                    )
+                    or _nama_dari_url(job.url)
+                    or f"unduhan-{time.strftime('%Y%m%d-%H%M%S')}"
+                )
+            job.nama_file = _bersihkan_nama(job.nama_file) or (
+                f"unduhan-{time.strftime('%Y%m%d-%H%M%S')}"
+            )
 
             sesi = await drive.mulai_sesi_unggah(
                 client,
@@ -119,6 +179,7 @@ async def _proses(job: Job):
                 job.nama_file,
                 resp.headers.get("Content-Type", "application/octet-stream"),
                 job.total,
+                job.folder_id,
             )
 
             buffer = bytearray()

@@ -43,9 +43,9 @@ GAYA = """
          padding:16px;margin:14px 0;box-shadow:0 1px 3px rgba(11,92,173,.08)}
   .peringatan{background:#fff4d6;border-color:#e8cf8a}
   .bahaya{background:#fde8e8;border-color:#f0b4b4}
-  input[type=text],input[type=password],input[type=url]{
+  input[type=text],input[type=password],input[type=url],select{
     width:100%;padding:9px;border:1px solid #b9cfe6;border-radius:6px;
-    box-sizing:border-box;margin:4px 0 10px}
+    box-sizing:border-box;margin:4px 0 10px;background:#fff}
   button,.tombol{background:#0b5cad;color:#fff;border:0;border-radius:6px;
     padding:9px 16px;cursor:pointer;text-decoration:none;display:inline-block}
   table{width:100%;border-collapse:collapse;font-size:14px}
@@ -201,13 +201,28 @@ async def auth_callback(code: str = "", error: str = ""):
 
 @app.post("/tambah")
 async def tambah_job(
-    request: Request, url: str = Form(...), nama_file: str = Form("")
+    request: Request,
+    url: str = Form(...),
+    nama_file: str = Form(""),
+    folder_id: str = Form(""),
 ):
     if not sudah_login(request):
         return RedirectResponse("/login", status_code=303)
     url = url.strip()
     if url.startswith(("http://", "https://")):
-        jobs.tambah(url, nama_file)
+        folder_id = folder_id.strip()
+        folder_nama = ""
+        if folder_id:
+            # Nama folder dicari dari daftar (cache) supaya job menyimpan
+            # id + nama; gagal cari tidak menghalangi job ditambahkan.
+            try:
+                for f in await drive.daftar_folder():
+                    if f["id"] == folder_id:
+                        folder_nama = f["name"]
+                        break
+            except Exception:
+                folder_nama = ""
+        jobs.tambah(url, nama_file, folder_id, folder_nama)
     return RedirectResponse("/", status_code=303)
 
 
@@ -225,13 +240,18 @@ async def beranda(request: Request):
             "alamatnya. Isi APP_PASSWORD di environment Koyeb secepatnya.</div>"
         )
 
-    # Status Google Drive
+    # Status Google Drive + daftar folder untuk dropdown tujuan.
+    folder_tersedia: list[dict] = []
+    folder_gagal = False
     if drive.terhubung():
-        folder = "folder tujuan (DRIVE_FOLDER_ID)" if drive.folder_id() else "root My Drive"
         bagian.append(
-            f"<div class='kartu'>✅ <b>Google Drive terhubung.</b> "
-            f"File diunggah ke {folder}.</div>"
+            "<div class='kartu'>✅ <b>Google Drive terhubung.</b> "
+            "Pilih folder tujuan pada formulir unduhan di bawah.</div>"
         )
+        try:
+            folder_tersedia = await drive.daftar_folder()
+        except Exception:
+            folder_gagal = True
     elif drive.bisa_hubungkan():
         bagian.append(
             "<div class='kartu peringatan'><b>Google Drive belum "
@@ -249,17 +269,47 @@ async def beranda(request: Request):
             "lalu restart — tombol hubungkan akan muncul di sini.</div>"
         )
 
-    # Form tambah unduhan
+    # Form tambah unduhan (dengan dropdown folder tujuan)
+    bawaan = drive.folder_id()  # env DRIVE_FOLDER_ID = pilihan awal
+    opsi = [
+        f"<option value=''{'' if bawaan else ' selected'}>"
+        "Root My Drive</option>"
+    ]
+    for f in folder_tersedia:
+        terpilih = " selected" if f["id"] == bawaan else ""
+        opsi.append(
+            f"<option value='{html.escape(f['id'])}'{terpilih}>"
+            f"📁 {html.escape(f['name'])}</option>"
+        )
+    if folder_gagal:
+        catatan_folder = (
+            "<p class='kecil'>Daftar folder gagal dimuat — sementara "
+            "hanya Root My Drive yang bisa dipilih.</p>"
+        )
+    elif not drive.terhubung():
+        catatan_folder = (
+            "<p class='kecil'>Daftar folder belum bisa dimuat karena "
+            "Google Drive belum terhubung.</p>"
+        )
+    else:
+        catatan_folder = ""
     bagian.append(
         "<div class='kartu'><h2>Tambah unduhan</h2>"
         "<form method='post' action='/tambah'>"
         "<label>URL file</label>"
         "<input type='url' name='url' placeholder='https://contoh.com/file.zip' required>"
-        "<label>Nama file (opsional)</label>"
-        "<input type='text' name='nama_file' placeholder='kosongkan = nama dari URL'>"
+        "<label>Folder tujuan</label>"
+        "<select name='folder_id'>"
+        + "".join(opsi)
+        + "</select>"
+        + catatan_folder
+        + "<label>Nama file (opsional)</label>"
+        "<input type='text' name='nama_file' placeholder='kosongkan = deteksi otomatis'>"
         "<button type='submit'>Unduh ke Drive</button></form>"
         "<p class='kecil'>Server mengunduh file secara streaming lalu "
-        "mengunggahnya ke Drive — file besar tidak ditampung di disk.</p></div>"
+        "mengunggahnya ke Drive — file besar tidak ditampung di disk. "
+        "Nama file dideteksi otomatis dari server sumber bila kolom nama "
+        "dikosongkan.</p></div>"
     )
 
     # Daftar job
@@ -291,10 +341,14 @@ async def beranda(request: Request):
                 f"<br><a href='{html.escape(j.tautan_drive)}' "
                 "target='_blank'>Buka di Google Drive</a>"
             )
-        nama = html.escape(j.nama_file or j.url)
+        nama = html.escape(j.nama_file or j.nama_sementara or j.url)
+        tujuan = html.escape(j.folder_nama) if j.folder_id else "Root My Drive"
+        if j.folder_id and not j.folder_nama:
+            tujuan = "Folder terpilih"
         baris.append(
             f"<tr><td><b>{nama}</b><br><span class='kecil'>"
-            f"{html.escape(j.url)}</span></td>"
+            f"{html.escape(j.url)}</span><br><span class='kecil'>"
+            f"📁 {tujuan}</span></td>"
             f"<td class='{j.status}'>{j.status}</td>"
             f"<td style='min-width:150px'>{progres}<br>"
             f"<span class='kecil'>{detail}</span></td></tr>"

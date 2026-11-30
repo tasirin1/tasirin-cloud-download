@@ -5,13 +5,17 @@ yang disimpan di kode, di disk, atau di repo.
 """
 
 import os
+import time
 
 import httpx
 
 TOKEN_URL = "https://oauth2.googleapis.com/token"
 UPLOAD_URL = "https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable"
+FILES_URL = "https://www.googleapis.com/drive/v3/files"
 AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
-SCOPE = "https://www.googleapis.com/auth/drive.file"
+# Scope penuh: dropdown folder tujuan harus bisa MEMBACA semua folder
+# pemilik, bukan cuma file/folder yang dibuat aplikasi (drive.file).
+SCOPE = "https://www.googleapis.com/auth/drive"
 
 # Potongan unggahan wajib kelipatan 256 KB (aturan Drive API).
 UKURAN_POTONGAN = 4 * 1024 * 1024  # 4 MB — kelipatan 256 KB, buffer tetap kecil
@@ -95,11 +99,16 @@ async def mulai_sesi_unggah(
     nama_file: str,
     mime: str,
     total: int | None,
+    folder_tujuan: str = "",
 ) -> str:
-    """Buka sesi unggah resumable, kembalikan URI sesi."""
+    """Buka sesi unggah resumable, kembalikan URI sesi.
+
+    folder_tujuan = ID folder pilihan pengguna untuk job ini; kosong
+    berarti root My Drive.
+    """
     metadata = {"name": nama_file}
-    if folder_id():
-        metadata["parents"] = [folder_id()]
+    if folder_tujuan:
+        metadata["parents"] = [folder_tujuan]
     headers = {
         "Authorization": f"Bearer {access_token}",
         "Content-Type": "application/json; charset=UTF-8",
@@ -143,3 +152,60 @@ async def kirim_potongan(
         return None
     resp.raise_for_status()
     return resp.json()
+
+
+# ---------- Daftar folder (untuk dropdown folder tujuan) ----------
+
+_CACHE_FOLDER: dict = {"waktu": 0.0, "data": None}
+UMUR_CACHE_FOLDER = 300  # ±5 menit — halaman tidak memanggil API tiap muat
+
+
+async def daftar_folder() -> list[dict]:
+    """Ambil SEMUA folder milik pemilik dari Drive API.
+
+    Hasilnya [{"id": ..., "name": ...}, ...] terurut nama. Daftar di-cache
+    di memori proses ±5 menit. Mengembalikan [] bila Drive belum terhubung;
+    pengecualian API dibiarkan naik supaya pemanggil bisa menampilkan
+    keterangan "gagal dimuat" tanpa membuat halaman crash.
+    """
+    if not terhubung():
+        return []
+    sekarang = time.monotonic()
+    if (
+        _CACHE_FOLDER["data"] is not None
+        and sekarang - _CACHE_FOLDER["waktu"] < UMUR_CACHE_FOLDER
+    ):
+        return _CACHE_FOLDER["data"]
+
+    hasil: list[dict] = []
+    async with httpx.AsyncClient(timeout=30) as client:
+        token = await ambil_access_token(client)
+        page_token = ""
+        while True:
+            params = {
+                "q": "mimeType='application/vnd.google-apps.folder' "
+                "and trashed=false",
+                "fields": "nextPageToken,files(id,name)",
+                "pageSize": "1000",
+                "orderBy": "name",
+            }
+            if page_token:
+                params["pageToken"] = page_token
+            resp = await client.get(
+                FILES_URL,
+                params=params,
+                headers={"Authorization": f"Bearer {token}"},
+            )
+            resp.raise_for_status()
+            data = resp.json()
+            hasil.extend(
+                {"id": f["id"], "name": f.get("name", "")}
+                for f in data.get("files", [])
+            )
+            page_token = data.get("nextPageToken", "")
+            if not page_token:
+                break
+
+    _CACHE_FOLDER["data"] = hasil
+    _CACHE_FOLDER["waktu"] = sekarang
+    return hasil
