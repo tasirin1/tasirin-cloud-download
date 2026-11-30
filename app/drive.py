@@ -5,6 +5,7 @@ yang disimpan di kode, di disk, atau di repo.
 """
 
 import os
+import re
 import time
 
 import httpx
@@ -209,3 +210,199 @@ async def daftar_folder() -> list[dict]:
     _CACHE_FOLDER["data"] = hasil
     _CACHE_FOLDER["waktu"] = sekarang
     return hasil
+
+
+def batalkan_cache_folder():
+    """Paksa daftar folder dimuat ulang (mis. sesudah folder dipindah
+    ke sampah dari File Manager)."""
+    _CACHE_FOLDER["data"] = None
+    _CACHE_FOLDER["waktu"] = 0.0
+
+
+# ---------- File Manager: jelajah, unduh, unggah lokal, sampah ----------
+
+MIME_FOLDER = "application/vnd.google-apps.folder"
+
+_POLA_ID = re.compile(r"[A-Za-z0-9_-]{1,128}\Z")
+
+
+def id_valid(file_id: str) -> bool:
+    """ID berkas/folder Drive hanya boleh berisi karakter ID yang wajar —
+    ID dari pengguna selalu divalidasi pola ini lalu dikonfirmasi ke API,
+    tidak pernah dipakai sebagai path lokal."""
+    return bool(file_id) and bool(_POLA_ID.fullmatch(file_id.strip()))
+
+
+async def ambil_info_berkas(file_id: str) -> dict:
+    """Ambil metadata satu berkas/folder dari Drive API.
+
+    Dipakai memvalidasi ID yang datang dari pengguna: ID yang tidak ada
+    di Drive membuat fungsi ini melempar pengecualian (HTTP 404).
+    Mengembalikan dict mentah API (id, name, mimeType, size, parents,
+    modifiedTime, webViewLink, webContentLink).
+    """
+    if not id_valid(file_id):
+        raise ValueError("ID berkas tidak valid.")
+    async with httpx.AsyncClient(timeout=30) as client:
+        token = await ambil_access_token(client)
+        resp = await client.get(
+            f"{FILES_URL}/{file_id.strip()}",
+            params={
+                "fields": "id,name,mimeType,size,parents,modifiedTime,"
+                "webViewLink,webContentLink"
+            },
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        resp.raise_for_status()
+        return resp.json()
+
+
+async def daftar_isi_folder(folder_id: str = "") -> list[dict]:
+    """Daftar isi satu folder Drive (folder dulu, lalu berkas, urut nama).
+
+    folder_id kosong berarti root My Drive. Tiap entri:
+    {"id", "name", "mimeType", "size" (int|None), "modifiedTime",
+     "webContentLink", "webViewLink", "folder" (bool)}.
+    """
+    induk = folder_id.strip() if folder_id else "root"
+    if folder_id and not id_valid(folder_id):
+        raise ValueError("ID folder tidak valid.")
+    hasil: list[dict] = []
+    async with httpx.AsyncClient(timeout=30) as client:
+        token = await ambil_access_token(client)
+        page_token = ""
+        while True:
+            params = {
+                "q": f"'{induk}' in parents and trashed=false",
+                "fields": "nextPageToken,files(id,name,mimeType,size,"
+                "modifiedTime,webViewLink,webContentLink)",
+                "pageSize": "1000",
+                "orderBy": "folder,name",
+            }
+            if page_token:
+                params["pageToken"] = page_token
+            resp = await client.get(
+                FILES_URL,
+                params=params,
+                headers={"Authorization": f"Bearer {token}"},
+            )
+            resp.raise_for_status()
+            data = resp.json()
+            for f in data.get("files", []):
+                ukuran = f.get("size")
+                hasil.append(
+                    {
+                        "id": f["id"],
+                        "name": f.get("name", ""),
+                        "mimeType": f.get("mimeType", ""),
+                        "size": int(ukuran) if ukuran and ukuran.isdigit()
+                        else None,
+                        "modifiedTime": f.get("modifiedTime", ""),
+                        "webContentLink": f.get("webContentLink", ""),
+                        "webViewLink": f.get("webViewLink", ""),
+                        "folder": f.get("mimeType") == MIME_FOLDER,
+                    }
+                )
+            page_token = data.get("nextPageToken", "")
+            if not page_token:
+                break
+    return hasil
+
+
+async def unduh_berkas(
+    client: httpx.AsyncClient,
+    access_token: str,
+    file_id: str,
+    path_tujuan: str,
+) -> int:
+    """Unduh isi berkas Drive (alt=media, streaming) ke berkas lokal.
+
+    Mengembalikan jumlah byte yang ditulis. Path tujuan selalu berkas
+    sementara buatan server sendiri, bukan masukan pengguna.
+    """
+    if not id_valid(file_id):
+        raise ValueError("ID berkas tidak valid.")
+    ditulis = 0
+    async with client.stream(
+        "GET",
+        f"{FILES_URL}/{file_id.strip()}",
+        params={"alt": "media"},
+        headers={"Authorization": f"Bearer {access_token}"},
+    ) as resp:
+        resp.raise_for_status()
+        with open(path_tujuan, "wb") as keluar:
+            async for potongan in resp.aiter_bytes(256 * 1024):
+                keluar.write(potongan)
+                ditulis += len(potongan)
+    return ditulis
+
+
+async def buat_folder(
+    client: httpx.AsyncClient,
+    access_token: str,
+    nama: str,
+    folder_induk: str = "",
+) -> str:
+    """Buat folder baru di Drive; kembalikan ID folder barunya."""
+    metadata: dict = {"name": nama, "mimeType": MIME_FOLDER}
+    if folder_induk:
+        metadata["parents"] = [folder_induk]
+    resp = await client.post(
+        FILES_URL,
+        json=metadata,
+        headers={"Authorization": f"Bearer {access_token}"},
+    )
+    resp.raise_for_status()
+    return resp.json()["id"]
+
+
+async def unggah_berkas_lokal(
+    client: httpx.AsyncClient,
+    access_token: str,
+    path_lokal: str,
+    nama_file: str,
+    folder_tujuan: str = "",
+    on_progres=None,
+) -> dict:
+    """Unggah satu berkas lokal ke Drive lewat sesi resumable yang sama
+    seperti unduhan URL (potongan 4 MB kelipatan 256 KB).
+
+    on_progres(jumlah_byte_terkirim) dipanggil sesudah tiap potongan.
+    Mengembalikan dict berkas Drive hasil unggahan.
+    """
+    total = os.path.getsize(path_lokal)
+    sesi = await mulai_sesi_unggah(
+        client, access_token, nama_file, "application/octet-stream",
+        total, folder_tujuan,
+    )
+    hasil = None
+    posisi = 0
+    with open(path_lokal, "rb") as berkas:
+        while True:
+            data = berkas.read(UKURAN_POTONGAN)
+            terakhir = posisi + len(data) >= total
+            hasil = await kirim_potongan(
+                client, sesi, data, posisi, total if terakhir else None
+            )
+            posisi += len(data)
+            if on_progres:
+                on_progres(len(data))
+            if terakhir:
+                break
+    return hasil or {}
+
+
+async def pindah_ke_sampah(file_id: str) -> None:
+    """Pindahkan berkas/folder ke sampah Drive (BUKAN hapus permanen —
+    pemilik masih bisa memulihkannya dari sampah Drive)."""
+    if not id_valid(file_id):
+        raise ValueError("ID berkas tidak valid.")
+    async with httpx.AsyncClient(timeout=30) as client:
+        token = await ambil_access_token(client)
+        resp = await client.patch(
+            f"{FILES_URL}/{file_id.strip()}",
+            json={"trashed": True},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        resp.raise_for_status()
+    batalkan_cache_folder()

@@ -2,6 +2,38 @@
 
 Semua perubahan penting proyek ini dicatat di berkas ini.
 
+## [0.3.0] - 2026-12-01
+
+### Ditambahkan
+
+- **File Manager** (halaman `/files`): jelajahi isi Google Drive
+  pemilik dari root atau folder mana pun — folder bisa diklik masuk
+  dengan breadcrumb untuk naik level; tiap entri berikon jenis
+  (📁/🗜️/📄) plus nama, ukuran, dan tanggal diubah.
+- **Ekstrak arsip di server** untuk `.zip`, `.tar`, `.tar.gz`, `.tgz`
+  (hanya pustaka standar Python): hasil diunggah ke folder baru
+  `<nama-arsip>_extracted` di folder yang sama dengan arsip, berjalan
+  sebagai job latar pada antrean yang sama dan tampil di daftar tugas.
+  Keamanan: path traversal dan symlink ditolak, maks 500 berkas dan
+  total maks 500 MB per arsip, berkas sementara selalu dihapus.
+  Format `.rar`/`.7z`/`.tar.bz2`/`.tar.xz` ditampilkan sebagai belum
+  didukung.
+- Aksi **Unduh** (tautan Drive standar) dan **Hapus** (pindah ke
+  sampah Drive, bukan hapus permanen, dengan konfirmasi) per berkas
+  di File Manager.
+- Navigasi sederhana di kepala halaman: **Unduh** dan **File Manager**
+  di semua halaman sesudah login.
+
+### Diubah
+
+- **Tampilan dioptimalkan untuk HP** (mobile-first): lebar cair tanpa
+  scroll horizontal, target sentuh minimal ±44–48px, teks formulir
+  16px (mencegah zoom otomatis), kartu bersudut membulat dengan
+  bayangan halus, kepala aplikasi yang rapi, status job berupa
+  lencana berwarna, dan daftar job kini berupa kartu (bukan tabel).
+  Tema tetap biru-putih, Bahasa Indonesia, tanpa framework CSS/JS
+  eksternal.
+
 ## [0.2.0] - 2026-11-30
 
 ### Ditambahkan

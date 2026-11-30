@@ -5,7 +5,9 @@ file itu secara *streaming*, lalu mengunggahnya ke **Google Drive** pemilik
 lewat Drive API (resumable upload per potongan). File besar tidak ditampung
 di disk maupun memori server — yang dibuffer hanya satu potongan (±4 MB).
 
-UI Bahasa Indonesia, tema terang biru-putih. Dibangun dengan Python +
+UI Bahasa Indonesia, tema terang biru-putih, **dioptimalkan untuk HP**
+(mobile-first: target sentuh besar, teks formulir 16px, tanpa scroll
+horizontal, tanpa framework CSS/JS eksternal). Dibangun dengan Python +
 FastAPI.
 
 ## Fitur
@@ -26,6 +28,12 @@ FastAPI.
 - Nama file **terdeteksi otomatis**: dari header `Content-Disposition`
   server sumber, atau dari nama di URL; kolom nama file manual tetap
   menang bila diisi.
+- **File Manager** (halaman `/files`): jelajahi isi Google Drive,
+  ekstrak arsip langsung di server, unduh, dan pindahkan berkas ke
+  sampah — lihat bagian File Manager di bawah.
+- Tampilan responsif mobile-first: navigasi Unduh / File Manager di
+  kepala halaman, daftar tugas berupa kartu dengan lencana status
+  berwarna, tombol dan kolom formulir besar untuk disentuh di HP.
 
 ## Environment variable
 
@@ -90,6 +98,40 @@ environment variable di Koyeb.
 > tidak lagi cukup. Klik **Hubungkan Google Drive** SATU kali lagi,
 > setujui akses, lalu tempel refresh token BARU yang muncul ke env
 > `GOOGLE_REFRESH_TOKEN` di Koyeb dan restart.
+
+## File Manager
+
+Halaman **`/files`** (tautan "🗂️ File Manager" di kepala halaman)
+menampilkan isi Google Drive pemilik:
+
+- Mulai dari root My Drive; folder diklik untuk masuk, breadcrumb di
+  atas untuk naik level. Tiap entri menampilkan ikon jenis (📁 folder,
+  🗜️ arsip, 📄 berkas), nama, ukuran, dan tanggal diubah.
+- **Unduh**: tautan unduh standar Google Drive.
+- **Hapus**: memindahkan berkas/folder ke **sampah Drive** (bukan hapus
+  permanen — masih bisa dipulihkan dari sampah), dengan konfirmasi
+  di browser.
+- **Ekstrak arsip**: untuk berkas `.zip`, `.tar`, `.tar.gz`, `.tgz`.
+  Arsip diunduh ke berkas sementara server, diekstrak, lalu tiap berkas
+  hasil diunggah ke folder baru bernama `<nama-arsip>_extracted` di
+  folder yang sama dengan arsipnya (subfolder mengikuti struktur di
+  dalam arsip). Berjalan sebagai job latar pada antrean yang sama
+  (maks 2 paralel) dan tampil di daftar tugas halaman utama maupun
+  File Manager. Berkas sementara selalu dihapus sesudah job selesai
+  atau gagal.
+
+Batas dan keamanan ekstrak:
+
+- Maks **500 berkas** per arsip dan total hasil ekstrak maks
+  **500 MB**; entri yang melewati batas dilewati dan dilaporkan di
+  ringkasan hasil job.
+- Entri berbahaya ditolak: path traversal (`../`), path absolut, dan
+  symlink/tautan di dalam arsip tidak pernah diekstrak; ekstrak tidak
+  pernah menulis di luar folder sementara khusus job itu.
+- Format yang **tidak didukung**: `.rar`, `.7z`, `.tar.bz2`, `.tar.xz`
+  (UI menampilkan keterangan "format arsip belum didukung"). Ekstrak
+  hanya memakai pustaka standar Python (`zipfile`/`tarfile`) — tidak
+  ada alat eksternal yang dipasang.
 
 ## Catatan jujur (batasan v1)
 

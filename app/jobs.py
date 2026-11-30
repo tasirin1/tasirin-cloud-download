@@ -5,7 +5,10 @@ Job hanya disimpan di memori proses — Koyeb restart berarti daftar bersih
 """
 
 import asyncio
+import os
 import re
+import shutil
+import tempfile
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -13,11 +16,11 @@ from urllib.parse import unquote, unquote_to_bytes, urlparse
 
 import httpx
 
-from . import drive
+from . import drive, ekstrak
 
 USER_AGENT = (
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
-    "(KHTML, like Gecko) Chrome/126.0 Safari/537.36 TasirinCloudDownload/0.2.0"
+    "(KHTML, like Gecko) Chrome/126.0 Safari/537.36 TasirinCloudDownload/0.3.0"
 )
 
 MAKS_PARALEL = 2
@@ -27,6 +30,13 @@ MAKS_PARALEL = 2
 class Job:
     url: str
     nama_file: str = ""
+    jenis: str = "unduh"  # unduh | ekstrak
+    # Khusus job ekstrak: arsip sumber di Drive + folder induknya
+    # (folder hasil ekstrak dibuat di folder yang sama dengan arsip).
+    arsip_id: str = ""
+    arsip_nama: str = ""
+    folder_induk: str = ""
+    catatan: str = ""  # ringkasan hasil (mis. jumlah berkas ekstrak)
     folder_id: str = ""  # ID folder Drive tujuan; kosong = root My Drive
     folder_nama: str = ""  # nama folder tujuan untuk ditampilkan di UI
     # Nama sementara dari URL — ditampilkan selagi nama asli (dari header
@@ -77,6 +87,26 @@ def tambah(
     )
     if not job.nama_file:
         job.nama_sementara = _bersihkan_nama(_nama_dari_url(url))
+    DAFTAR[job.id] = job
+    ANTREAN.put_nowait(job)
+    return job
+
+
+def tambah_ekstrak(arsip_id: str, arsip_nama: str, folder_induk: str) -> Job:
+    """Buat job ekstrak arsip dari File Manager.
+
+    arsip_id + arsip_nama berasal dari metadata Drive API (sudah
+    divalidasi route), folder_induk = folder berisi arsip itu.
+    """
+    job = Job(
+        url=f"drive://{arsip_id}",
+        nama_file=arsip_nama,
+        jenis="ekstrak",
+        arsip_id=arsip_id,
+        arsip_nama=arsip_nama,
+        folder_induk=folder_induk,
+        folder_id=folder_induk,
+    )
     DAFTAR[job.id] = job
     ANTREAN.put_nowait(job)
     return job
@@ -138,8 +168,136 @@ def _bersihkan_nama(nama: str) -> str:
     return nama
 
 
+def _nama_folder_hasil(arsip_nama: str) -> str:
+    """Nama folder hasil ekstrak: '<nama-arsip>_extracted' (ekstensi
+    arsip dibuang, termasuk ekstensi ganda .tar.gz)."""
+    dasar = arsip_nama or "arsip"
+    bawah = dasar.lower()
+    for ekst in (".tar.gz", ".tgz", ".zip", ".tar"):
+        if bawah.endswith(ekst):
+            dasar = dasar[: -len(ekst)]
+            break
+    dasar = _bersihkan_nama(dasar) or "arsip"
+    return f"{dasar}_extracted"
+
+
+async def _proses_ekstrak(job: Job):
+    """Satu job ekstrak: unduh arsip dari Drive → ekstrak aman di folder
+    sementara server → unggah hasil ke folder '<nama>_extracted' di
+    folder yang sama dengan arsip → folder sementara dihapus."""
+    if not drive.terhubung():
+        raise RuntimeError(
+            "Google Drive belum terhubung — isi GOOGLE_CLIENT_ID, "
+            "GOOGLE_CLIENT_SECRET, dan GOOGLE_REFRESH_TOKEN di environment "
+            "Koyeb (atau hubungkan lewat tombol di halaman utama), lalu coba lagi."
+        )
+
+    job.status = "jalan"
+    timeout = httpx.Timeout(connect=30.0, read=180.0, write=120.0, pool=30.0)
+    async with httpx.AsyncClient(
+        timeout=timeout, follow_redirects=True, headers={"User-Agent": USER_AGENT}
+    ) as client:
+        access_token = await drive.ambil_access_token(client)
+
+        # Metadata arsip (dari API) untuk ukuran total tahap unduh.
+        info = await drive.ambil_info_berkas(job.arsip_id)
+        ukuran = info.get("size")
+        job.total = int(ukuran) if ukuran and ukuran.isdigit() else None
+
+        dir_sementara = tempfile.mkdtemp(prefix="tcd-ekstrak-")
+        try:
+            path_arsip = os.path.join(dir_sementara, "arsip.bin")
+            job.terunduh = await drive.unduh_berkas(
+                client, access_token, job.arsip_id, path_arsip
+            )
+
+            dir_hasil = os.path.join(dir_sementara, "hasil")
+            hasil = await asyncio.to_thread(
+                ekstrak.ekstrak_arsip, path_arsip, job.arsip_nama, dir_hasil
+            )
+            if not hasil["berhasil"]:
+                alasan = "; ".join(
+                    f"{n} ({a})" for n, a in hasil["dilewati"][:3]
+                )
+                raise RuntimeError(
+                    "Tidak ada berkas yang bisa diekstrak dari arsip ini."
+                    + (f" Dilewati: {alasan}" if alasan else "")
+                )
+
+            # Folder hasil di folder yang sama dengan arsip sumber.
+            nama_folder = _nama_folder_hasil(job.arsip_nama)
+            folder_hasil = await drive.buat_folder(
+                client, access_token, nama_folder, job.folder_induk
+            )
+            drive.batalkan_cache_folder()
+
+            # Unggah tiap berkas; subfolder dibuat mengikuti struktur arsip.
+            job.total = hasil["total_ukuran"]
+            job.terunggah = 0
+            cache_subfolder: dict[str, str] = {"": folder_hasil}
+
+            async def pastikan_subfolder(rel_dir: str) -> str:
+                if rel_dir in cache_subfolder:
+                    return cache_subfolder[rel_dir]
+                induk_rel, _, nama = rel_dir.rpartition("/")
+                induk_id = await pastikan_subfolder(induk_rel)
+                baru = await drive.buat_folder(
+                    client, access_token, nama, induk_id
+                )
+                cache_subfolder[rel_dir] = baru
+                return baru
+
+            def progres(n: int):
+                job.terunggah += n
+                job.catat_kecepatan()
+
+            for rel in hasil["berhasil"]:
+                rel_dir, _, nama_berkas = rel.rpartition("/")
+                tujuan_id = await pastikan_subfolder(rel_dir)
+                await drive.unggah_berkas_lokal(
+                    client,
+                    access_token,
+                    os.path.join(dir_hasil, *rel.split("/")),
+                    nama_berkas,
+                    tujuan_id,
+                    on_progres=progres,
+                )
+        finally:
+            shutil.rmtree(dir_sementara, ignore_errors=True)
+
+    job.status = "selesai"
+    job.kecepatan = 0.0
+    job.tautan_drive = (
+        f"https://drive.google.com/drive/folders/{folder_hasil}"
+    )
+    ringkas = (
+        f"{len(hasil['berhasil'])} berkas diekstrak ke folder "
+        f"'{nama_folder}' ({format_ukuran_lokal(hasil['total_ukuran'])})"
+    )
+    if hasil["dilewati"]:
+        ringkas += (
+            f"; {len(hasil['dilewati'])} entri dilewati "
+            "(batas jumlah/ukuran atau keamanan)"
+        )
+    job.catatan = ringkas
+
+
+def format_ukuran_lokal(n: int) -> str:
+    """Format ukuran ringkas untuk catatan job (duplikasi kecil dari
+    main.format_ukuran agar jobs tidak mengimpor main)."""
+    nilai = float(n)
+    for satuan in ("B", "KB", "MB", "GB", "TB"):
+        if nilai < 1024 or satuan == "TB":
+            return f"{nilai:.1f} {satuan}" if satuan != "B" else f"{int(nilai)} B"
+        nilai /= 1024
+    return "?"
+
+
 async def _proses(job: Job):
     """Satu job: unduh streaming → buffer potongan → unggah resumable."""
+    if job.jenis == "ekstrak":
+        await _proses_ekstrak(job)
+        return
     if not drive.terhubung():
         raise RuntimeError(
             "Google Drive belum terhubung — isi GOOGLE_CLIENT_ID, "
