@@ -2,6 +2,32 @@
 
 Semua perubahan penting proyek ini dicatat di berkas ini.
 
+## [0.6.0] - 2026-12-01
+
+### Diubah
+
+- **Struktur tampilan kini meniru remote web Tasirin Download Manager
+  secara harfiah** (bukan hanya palet warna seperti 0.5.0): topbar
+  lengket `.topbar`/`.brand` dengan chip status Drive (`.srv-chip`/
+  `.ro-chip`) di kanan; navigasi pill di topbar diganti **bilah tab
+  bawah `.tabbar`/`.tab`** (Unduh / File Manager / Keluar) dengan
+  lingkaran ikon `.tab-ico` untuk tab aktif; halaman Unduh dibuka
+  **strip ringkasan `.cat-strip`** (Aktif / Selesai / Gagal) lalu daftar
+  tugas sebagai `ul.list > li.item > .swipe-content` — petak ikon 36px,
+  nama dua baris dengan lencana jenis berkas `.f-type`, `.item-sub`
+  berisi `.meta` + lencana `.badge` dan bilah progres 3px `.bar`/`.fill`
+  dengan persen di kanan, aksen kiri kartu berwarna mengikuti status;
+  formulir tambah unduhan pindah ke **bottom sheet `.sheet`/`.add-sheet`**
+  (baris judul `.add-title-row` + tombol tutup `.sheet-close`, baris
+  tombol `.form-row` berisi `.btn-main` + `.btn-ghost`) yang dibuka
+  **tombol melayang `.fab`**; File Manager memakai breadcrumb lengket
+  `.fs-sticky`/`.fs-path`/`.fs-crumb`, hitungan `.page-head`/`.count`,
+  dan baris `.fs-row` dengan petak `.fs-ico` ber-tint per jenis serta
+  tombol aksi bulat 44px `.fs-more-btn` di kanan; keadaan kosong memakai
+  pola `.empty` berikon; gaya scrollbar mengikuti acuan. Murni perubahan
+  struktur markup + CSS — route, nama field formulir, dan seluruh
+  perilaku aplikasi tidak berubah.
+
 ## [0.5.0] - 2026-12-01
 
 ### Diubah

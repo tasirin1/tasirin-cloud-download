@@ -5,10 +5,11 @@ file itu secara *streaming*, lalu mengunggahnya ke **Google Drive** pemilik
 lewat Drive API (resumable upload per potongan). File besar tidak ditampung
 di disk maupun memori server — yang dibuffer hanya satu potongan (±4 MB).
 
-UI Bahasa Indonesia dengan bahasa visual yang sama seperti **remote web
-Tasirin Download Manager** (palet biru `#1565C0` di atas latar `#F2F4F8`,
-kartu putih radius 16px, topbar lengket, lencana status semantik, tema
-gelap mengikuti sistem), **dioptimalkan untuk HP**
+UI Bahasa Indonesia dengan struktur tampilan yang meniru **remote web
+Tasirin Download Manager** (topbar lengket, bilah tab bawah, kartu item
+radius 16px, bottom sheet formulir, palet biru `#1565C0` di atas latar
+`#F2F4F8`, lencana status semantik, tema gelap mengikuti sistem),
+**dioptimalkan untuk HP**
 (mobile-first: target sentuh besar, teks formulir 16px, tanpa scroll
 horizontal, tanpa framework CSS/JS eksternal). Dibangun dengan Python +
 FastAPI.
@@ -34,11 +35,13 @@ FastAPI.
 - **File Manager** (halaman `/files`): jelajahi isi Google Drive,
   ekstrak arsip langsung di server, unduh, dan pindahkan berkas ke
   sampah — lihat bagian File Manager di bawah.
-- Tampilan responsif mobile-first bergaya remote web Download Manager:
-  topbar lengket dengan merek + navigasi pill Unduh / File Manager,
-  daftar tugas berupa kartu beraksen status dengan lencana berwarna dan
-  bilah progres gradasi, tombol dan kolom formulir besar untuk disentuh
-  di HP.
+- Tampilan responsif mobile-first yang struktur tampilannya meniru
+  remote web Download Manager: topbar lengket dengan merek + chip
+  status Drive, bilah tab bawah (Unduh / File Manager / Keluar), strip
+  ringkasan jumlah tugas, daftar tugas pola kartu item beraksen status
+  dengan lencana dan bilah progres, formulir tambah unduhan sebagai
+  bottom sheet yang dibuka tombol melayang, dan File Manager pola
+  breadcrumb lengket + baris berkas berikon tint.
 
 ## Environment variable
 
