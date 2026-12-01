@@ -2,6 +2,11 @@
 
 Semua perubahan penting proyek ini dicatat di berkas ini.
 
+## [0.12.18] - 2026-12-01
+
+### Diperbaiki
+- Unggahan resumable kini membaca header Range pada jawaban 308 dan menyinkronkan ulang posisi ke byte yang benar-benar dikonfirmasi Drive (dulu header dibuang dan posisi diasumsikan maju penuh — potongan yang tersimpan sebagian membuat Content-Range berikutnya tidak cocok). Berlaku di unggah berkas lokal dan pipa unduhan; byte buffer hanya dibuang sesudah terkonfirmasi (issue #15).
+
 ## [0.12.17] - 2026-12-01
 
 ### Diperbaiki

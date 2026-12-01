@@ -163,12 +163,17 @@ async def kirim_potongan(
     data: bytes,
     mulai: int,
     total_akhir: int | None,
-) -> dict | None:
+) -> dict:
     """Kirim satu potongan.
 
     total_akhir diisi hanya pada potongan terakhir (menandai unggahan selesai).
-    Mengembalikan dict berkas Drive bila unggahan selesai, None bila Drive
-    menjawab 308 (lanjutkan potongan berikutnya).
+    Mengembalikan dict berkas Drive bila unggahan selesai. Bila Drive
+    menjawab 308, mengembalikan penanda {"_308": True,
+    "terkonfirmasi": N} — N = posisi byte berikutnya yang Drive
+    harapkan menurut header Range jawabannya (None bila header tidak
+    ada). Pemanggil WAJIB menyinkronkan ulang posisinya ke N: dulu
+    header ini dibuang dan posisi diasumsikan maju penuh, padahal
+    Drive bisa saja menyimpan potongan hanya sebagian (issue #15).
     """
     headers = {"Content-Length": str(len(data))}
     if total_akhir is not None:
@@ -182,7 +187,15 @@ async def kirim_potongan(
         headers["Content-Range"] = f"bytes {mulai}-{mulai + len(data) - 1}/*"
     resp = await client.put(sesi_uri, content=data, headers=headers)
     if resp.status_code == 308:
-        return None
+        terkonfirmasi = None
+        rentang = resp.headers.get("Range", "")
+        # Bentuk header: "bytes=0-12345" → byte berikutnya 12346.
+        if rentang.startswith("bytes=") and "-" in rentang:
+            try:
+                terkonfirmasi = int(rentang.split("-", 1)[1]) + 1
+            except ValueError:
+                terkonfirmasi = None
+        return {"_308": True, "terkonfirmasi": terkonfirmasi}
     resp.raise_for_status()
     return resp.json()
 
@@ -412,15 +425,44 @@ async def unggah_berkas_lokal(
         client, access_token, nama_file, "application/octet-stream",
         total, folder_tujuan,
     )
-    hasil = None
+    hasil: dict | None = None
     posisi = 0
+    macet = 0
     with open(path_lokal, "rb") as berkas:
         while True:
+            berkas.seek(posisi)
             data = berkas.read(UKURAN_POTONGAN)
             terakhir = posisi + len(data) >= total
-            hasil = await kirim_potongan(
+            jawab = await kirim_potongan(
                 client, sesi, data, posisi, total if terakhir else None
             )
+            if jawab.get("_308"):
+                if terakhir:
+                    break  # hasil tetap None → gagal jujur (issue #14)
+                # Sinkron ulang ke posisi yang Drive konfirmasi
+                # (issue #15): maju hanya sejauh itu, sisanya
+                # dibaca & dikirim ulang dari posisi baru.
+                sampai = jawab.get("terkonfirmasi")
+                baru = (
+                    sampai if sampai is not None
+                    else posisi + len(data)
+                )
+                # Penjaga: jangan pernah maju melebihi yang dikirim.
+                baru = max(posisi, min(baru, posisi + len(data)))
+                if baru <= posisi:
+                    macet += 1
+                    if macet >= 5:
+                        raise RuntimeError(
+                            "Drive tidak mengonfirmasi byte baru "
+                            "berkali-kali — unggahan macet."
+                        )
+                else:
+                    macet = 0
+                    if on_progres:
+                        on_progres(baru - posisi)
+                posisi = baru
+                continue
+            hasil = jawab
             posisi += len(data)
             if on_progres:
                 on_progres(len(data))

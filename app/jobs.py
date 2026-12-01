@@ -21,7 +21,7 @@ from . import drive, ekstrak, video
 
 USER_AGENT = (
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
-    "(KHTML, like Gecko) Chrome/126.0 Safari/537.36 TasirinCloudDownload/0.12.17"
+    "(KHTML, like Gecko) Chrome/126.0 Safari/537.36 TasirinCloudDownload/0.12.18"
 )
 
 MAKS_PARALEL = 2
@@ -815,11 +815,14 @@ async def _proses(job: Job):
             posisi = 0  # byte yang sudah terkirim ke Drive
             hasil = None
 
-            async def kirim(data: bytes, terakhir: bool):
+            async def kirim(data: bytes, terakhir: bool) -> int:
+                """Kirim satu potongan; kembalikan jumlah byte yang
+                Drive KONFIRMASI tersimpan untuk potongan ini (dari
+                header Range pada jawaban 308 — issue #15)."""
                 nonlocal posisi, hasil, access_token
                 total_akhir = job.terunduh if terakhir else None
                 try:
-                    hasil = await drive.kirim_potongan(
+                    jawab = await drive.kirim_potongan(
                         client, sesi, data, posisi, total_akhir
                     )
                 except httpx.HTTPStatusError as e:
@@ -828,12 +831,28 @@ async def _proses(job: Job):
                     # Access token kedaluwarsa di tengah unggahan panjang:
                     # segarkan sekali lalu ulangi potongan yang sama.
                     access_token = await drive.ambil_access_token(client)
-                    hasil = await drive.kirim_potongan(
+                    jawab = await drive.kirim_potongan(
                         client, sesi, data, posisi, total_akhir
                     )
-                posisi += len(data)
+                if jawab.get("_308"):
+                    hasil = None
+                    if terakhir:
+                        return 0
+                    sampai = jawab.get("terkonfirmasi")
+                    terkonfirmasi = (
+                        sampai - posisi if sampai is not None
+                        else len(data)
+                    )
+                    terkonfirmasi = max(
+                        0, min(terkonfirmasi, len(data))
+                    )
+                else:
+                    hasil = jawab
+                    terkonfirmasi = len(data)
+                posisi += terkonfirmasi
                 job.terunggah = posisi
                 job.catat_kecepatan()
+                return terkonfirmasi
 
             mulai_waktu = time.monotonic()
             async for potongan in resp.aiter_bytes(64 * 1024):
@@ -851,10 +870,24 @@ async def _proses(job: Job):
                     )
                 buffer.extend(potongan)
                 # Pipa: kirim hanya potongan penuh kelipatan 256 KB;
-                # sisanya tetap di buffer (maks ±4 MB) menunggu potongan berikut.
+                # sisanya tetap di buffer (maks ±4 MB) menunggu potongan
+                # berikut. Dari buffer hanya dibuang byte yang Drive
+                # konfirmasi tersimpan (issue #15).
+                macet = 0
                 while len(buffer) >= drive.UKURAN_POTONGAN:
-                    await kirim(bytes(buffer[: drive.UKURAN_POTONGAN]), False)
-                    del buffer[: drive.UKURAN_POTONGAN]
+                    terkirim = await kirim(
+                        bytes(buffer[: drive.UKURAN_POTONGAN]), False
+                    )
+                    if terkirim <= 0:
+                        macet += 1
+                        if macet >= 5:
+                            raise RuntimeError(
+                                "Drive tidak mengonfirmasi byte baru "
+                                "berkali-kali — unggahan macet."
+                            )
+                        continue
+                    macet = 0
+                    del buffer[:terkirim]
 
             # Potongan terakhir menandai total akhir → unggahan selesai.
             await kirim(bytes(buffer), True)
