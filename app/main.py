@@ -16,10 +16,11 @@ sesudah refresh. Mobile-first, tanpa framework CSS/JS eksternal (JS
 sebaris kecil untuk sheet, menu tema, dan persistensi pilihan).
 """
 
-import hashlib
 import hmac
 import html
 import os
+import secrets
+import time
 from contextlib import asynccontextmanager
 
 import httpx
@@ -38,17 +39,40 @@ APP_PASSWORD = os.environ.get("APP_PASSWORD", "")
 PUBLIC_BASE_URL = os.environ.get("PUBLIC_BASE_URL", "").rstrip("/")
 
 
-# ---------- Sesi login sederhana (cookie bertanda tangan HMAC) ----------
+# ---------- Sesi login (token acak per login, disimpan di server) ----------
 
-def _token_sesi() -> str:
-    kunci = (APP_PASSWORD or "tanpa-sandi").encode()
-    return hmac.new(kunci, b"tasirin-cloud-download", hashlib.sha256).hexdigest()
+_SESI_AKTIF: dict[str, float] = {}
+UMUR_SESI = 30 * 24 * 3600  # detik
+
+
+def _buat_token_sesi() -> str:
+    """Buat token sesi ACAK untuk satu login (issue #4).
+
+    Token lama adalah HMAC deterministik dari sandi — sama untuk
+    semua login, tidak pernah berganti, dan bisa dipakai menguji
+    tebakan sandi secara luring. Token kini acak, disimpan di memori
+    server beserta waktu kedaluwarsanya; logout mencabutnya.
+    Konsekuensi jujur: restart proses (deploy/restart Koyeb)
+    mengakhiri semua sesi — pemilik login ulang, sama seperti
+    daftar job yang memang hanya hidup di memori proses.
+    """
+    sekarang = time.time()
+    for token in [t for t, exp in _SESI_AKTIF.items() if exp <= sekarang]:
+        del _SESI_AKTIF[token]
+    token = secrets.token_urlsafe(32)
+    _SESI_AKTIF[token] = sekarang + UMUR_SESI
+    return token
+
+
+def _cabut_token_sesi(token: str) -> None:
+    _SESI_AKTIF.pop(token, None)
 
 
 def sudah_login(request: Request) -> bool:
     if not APP_PASSWORD:
         return True  # gerbang sandi nonaktif
-    return hmac.compare_digest(request.cookies.get("sesi", ""), _token_sesi())
+    kedaluwarsa = _SESI_AKTIF.get(request.cookies.get("sesi", ""))
+    return kedaluwarsa is not None and kedaluwarsa > time.time()
 
 
 # ---------- Tampilan (disamakan dengan remote.src.html Download Manager) ----------
@@ -1629,7 +1653,7 @@ async def proses_login(password: str = Form(...)):
     if APP_PASSWORD and hmac.compare_digest(password, APP_PASSWORD):
         resp = RedirectResponse("/", status_code=303)
         resp.set_cookie(
-            "sesi", _token_sesi(), httponly=True, samesite="lax",
+            "sesi", _buat_token_sesi(), httponly=True, samesite="lax",
             max_age=30 * 24 * 3600,
         )
         return resp
@@ -1642,7 +1666,8 @@ async def proses_login(password: str = Form(...)):
 
 
 @app.get("/logout")
-async def logout():
+async def logout(request: Request):
+    _cabut_token_sesi(request.cookies.get("sesi", ""))
     resp = RedirectResponse("/login", status_code=303)
     resp.delete_cookie("sesi")
     return resp

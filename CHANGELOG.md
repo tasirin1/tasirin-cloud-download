@@ -2,6 +2,11 @@
 
 Semua perubahan penting proyek ini dicatat di berkas ini.
 
+## [0.12.7] - 2026-12-01
+
+### Diperbaiki
+- Token sesi tidak lagi HMAC deterministik dari sandi: kini token acak per login yang disimpan server beserta kedaluwarsanya, dan logout benar-benar mencabutnya. Cookie curian tidak lagi berlaku selamanya dan token tidak bisa dipakai menguji tebakan sandi secara luring (issue #4). Konsekuensi: restart/deploy server mengakhiri sesi — pemilik login ulang.
+
 ## [0.12.6] - 2026-12-01
 
 ### Diperbaiki
