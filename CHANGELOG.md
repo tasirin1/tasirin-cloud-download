@@ -2,6 +2,11 @@
 
 Semua perubahan penting proyek ini dicatat di berkas ini.
 
+## [0.12.19] - 2026-12-01
+
+### Diperbaiki
+- Unggahan potongan kini tahan glitch sesaat: status 500/502/503/504 dan galat transport (timeout/putus) dicoba ulang sampai 3x dengan jeda membesar sebelum job dinyatakan gagal — satu gangguan detik tidak lagi membunuh unggahan berjam-jam (issue #16).
+
 ## [0.12.18] - 2026-12-01
 
 ### Diperbaiki

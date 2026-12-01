@@ -4,6 +4,7 @@ Semua kredensial dibaca dari environment variable — tidak ada secret
 yang disimpan di kode, di disk, atau di repo.
 """
 
+import asyncio
 import os
 import re
 import time
@@ -157,6 +158,38 @@ async def mulai_sesi_unggah(
     return lokasi
 
 
+async def _put_potongan(
+    client: httpx.AsyncClient,
+    sesi_uri: str,
+    data: bytes,
+    headers: dict,
+) -> httpx.Response:
+    """Satu PUT potongan dengan percobaan ulang untuk gangguan
+    SEMENTARA (issue #16): status 500/502/503/504 dan galat
+    transport (timeout/putus) dicoba sampai 3x dengan jeda
+    membesar. Dulu satu glitch sesaat langsung membunuh job
+    berjam-jam. Status lain (termasuk 308 dan 4xx) dikembalikan/
+    dilempar apa adanya."""
+    jeda = 1.0
+    for percobaan in range(3):
+        try:
+            resp = await client.put(
+                sesi_uri, content=data, headers=headers
+            )
+        except httpx.TransportError:
+            if percobaan == 2:
+                raise
+            await asyncio.sleep(jeda)
+            jeda *= 3
+            continue
+        if resp.status_code in (500, 502, 503, 504) and percobaan < 2:
+            await asyncio.sleep(jeda)
+            jeda *= 3
+            continue
+        return resp
+    return resp  # tak tercapai; pengulangan di atas selalu keluar
+
+
 async def kirim_potongan(
     client: httpx.AsyncClient,
     sesi_uri: str,
@@ -185,7 +218,7 @@ async def kirim_potongan(
             headers["Content-Range"] = f"bytes */{total_akhir}"
     else:
         headers["Content-Range"] = f"bytes {mulai}-{mulai + len(data) - 1}/*"
-    resp = await client.put(sesi_uri, content=data, headers=headers)
+    resp = await _put_potongan(client, sesi_uri, data, headers)
     if resp.status_code == 308:
         terkonfirmasi = None
         rentang = resp.headers.get("Range", "")
