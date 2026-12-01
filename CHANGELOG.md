@@ -2,6 +2,11 @@
 
 Semua perubahan penting proyek ini dicatat di berkas ini.
 
+## [0.12.50] - 2026-12-01
+
+### Diperbaiki
+- Job video kini melewati penjaga SSRF yang sama seperti unduh biasa: URL awal yang menunjuk alamat internal/privat ditolak sebelum yt-dlp dipanggil (issue #46).
+
 ## [0.12.49] - 2026-12-01
 
 ### Diperbaiki

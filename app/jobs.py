@@ -21,7 +21,7 @@ from . import drive, ekstrak, video
 
 USER_AGENT = (
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
-    "(KHTML, like Gecko) Chrome/126.0 Safari/537.36 TasirinCloudDownload/0.12.49"
+    "(KHTML, like Gecko) Chrome/126.0 Safari/537.36 TasirinCloudDownload/0.12.50"
 )
 
 MAKS_PARALEL = 2
@@ -696,6 +696,17 @@ async def _proses_video(job: Job):
 
     job.status = "jalan"
     job.fase = "unduh"
+
+    # Penjaga SSRF yang sama dengan jalur unduh biasa (issue #46):
+    # URL awal job video diperiksa _url_aman — host yang menunjuk
+    # alamat internal/privat ditolak sebelum yt-dlp dipanggil. Batas
+    # jujur: redirect yang terjadi DI DALAM yt-dlp sesudah itu tidak
+    # bisa disisipi pemeriksaan per lompatan tanpa membongkar
+    # jaringan yt-dlp; penjaga ini menutup pintu masuk langsungnya.
+    if not await _url_aman(job.url):
+        raise RuntimeError(
+            "URL ditolak: mengarah ke alamat internal/privat."
+        )
 
     def kait(terunduh: int, total: int | None, kecepatan: float):
         # Dipanggil dari thread yt-dlp tiap potongan tiba; yt-dlp
