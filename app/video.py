@@ -204,10 +204,32 @@ def unduh_video(
     }
     if ffmpeg_ada:
         opsi["merge_output_format"] = "mp4"
+    # Impersonasi peramban via curl-cffi (issue #40): dependensinya
+    # terpasang sejak v0.10.0 dan diklaim CHANGELOG, tetapi opsi
+    # yt-dlp-nya tidak pernah dipasang jadi pustakanya mati. Kini
+    # dipasang beneran bila curl_cffi tersedia; bila target
+    # impersonasi ditolak yt-dlp, unduhan diulang TANPA impersonasi
+    # supaya tidak ada situs yang tadinya bisa jadi gagal karenanya.
+    import importlib.util
+
+    if importlib.util.find_spec("curl_cffi") is not None:
+        opsi["impersonate"] = "chrome"
+
+    def _ekstrak(opsi_coba: dict):
+        with yt_dlp.YoutubeDL(opsi_coba) as ydl:
+            return ydl.extract_info(url, download=True)
 
     try:
-        with yt_dlp.YoutubeDL(opsi) as ydl:
-            info = ydl.extract_info(url, download=True)
+        try:
+            info = _ekstrak(opsi)
+        except DownloadError as e:
+            if "impersonate" in opsi and "impersonat" in str(e).lower():
+                opsi_tanpa = {
+                    k: v for k, v in opsi.items() if k != "impersonate"
+                }
+                info = _ekstrak(opsi_tanpa)
+            else:
+                raise
     except DownloadError as e:
         raise VideoError(_ringkas_pesan_galat(str(e))) from e
     except VideoError:

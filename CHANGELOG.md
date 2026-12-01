@@ -2,6 +2,11 @@
 
 Semua perubahan penting proyek ini dicatat di berkas ini.
 
+## [0.12.44] - 2026-12-01
+
+### Diperbaiki
+- curl-cffi kini benar-benar dipakai: opsi impersonate yt-dlp dipasang (target chrome) untuk unduhan video, dengan pengulangan otomatis tanpa impersonasi bila targetnya ditolak — sebelumnya dependensinya terpasang tapi tidak pernah dipakai, bertentangan dengan klaim CHANGELOG (issue #40).
+
 ## [0.12.43] - 2026-12-01
 
 ### Diperbaiki
