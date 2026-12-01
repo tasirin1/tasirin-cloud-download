@@ -5,9 +5,11 @@ yang disimpan di kode, di disk, atau di repo.
 """
 
 import asyncio
+import contextvars
 import os
 import re
 import time
+from contextlib import contextmanager
 
 import httpx
 
@@ -23,16 +25,59 @@ SCOPE = "https://www.googleapis.com/auth/drive"
 UKURAN_POTONGAN = 4 * 1024 * 1024  # 4 MB — kelipatan 256 KB, buffer tetap kecil
 
 
+# Konteks akun aktif (multi-penyimpanan): modul penyimpanan memasang
+# kredensial akun yang dipilih untuk tugas/permintaan yang sedang
+# berjalan lewat contextvar ini — tiap tugas asyncio membawa
+# konteksnya sendiri, jadi job dua akun berbeda yang berjalan
+# bersamaan tidak saling menimpa. Tanpa konteks, kredensial dibaca
+# dari env lama (akun Google bawaan).
+_KONTEKS_AKUN: contextvars.ContextVar = contextvars.ContextVar(
+    "kredensial_akun", default=None
+)
+
+
+@contextmanager
+def konteks_akun(kredensial):
+    """Pasang kredensial akun (dict client_id/client_secret/
+    refresh_token) sebagai konteks blok ini; None = env bawaan."""
+    penanda = _KONTEKS_AKUN.set(kredensial)
+    try:
+        yield
+    finally:
+        _KONTEKS_AKUN.reset(penanda)
+
+
+def pasang_akun(kredensial) -> None:
+    """Pasang kredensial akun untuk sisa tugas asyncio ini (tanpa
+    reset — konteks tugas terisolasi per permintaan/job dan selalu
+    dipasang ulang sebelum dipakai)."""
+    _KONTEKS_AKUN.set(kredensial)
+
+
+def _dari_konteks(kunci: str, env: str) -> str:
+    kred = _KONTEKS_AKUN.get()
+    if kred:
+        nilai = str(kred.get(kunci) or "").strip()
+        if nilai:
+            return nilai
+    return os.environ.get(env, "").strip()
+
+
 def client_id():
-    return os.environ.get("GOOGLE_CLIENT_ID", "").strip()
+    return _dari_konteks("client_id", "GOOGLE_CLIENT_ID")
 
 
 def client_secret():
-    return os.environ.get("GOOGLE_CLIENT_SECRET", "").strip()
+    return _dari_konteks("client_secret", "GOOGLE_CLIENT_SECRET")
 
 
 def refresh_token():
-    return os.environ.get("GOOGLE_REFRESH_TOKEN", "").strip()
+    return _dari_konteks("refresh_token", "GOOGLE_REFRESH_TOKEN")
+
+
+def _kunci_akun() -> str:
+    """Kunci pemisah cache antar akun = refresh token aktif."""
+    return refresh_token() or "__tanpa_token__"
 
 
 def folder_id():
@@ -91,7 +136,7 @@ async def tukar_code(code: str, redirect_uri: str) -> dict:
 # jangan ditukar baru untuk SETIAP panggilan API. Token dipakai
 # ulang selama sisa umurnya masih di atas marjin; paksa_baru untuk
 # jalur yang menerima 401.
-_CACHE_TOKEN: dict = {"token": "", "kedaluwarsa": 0.0}
+_CACHE_TOKEN: dict[str, dict] = {}
 MARJIN_TOKEN = 120  # detik
 
 
@@ -100,12 +145,14 @@ async def ambil_access_token(
 ) -> str:
     """Access token dari refresh token di env, di-cache di memori."""
     sekarang = time.monotonic()
+    kunci = _kunci_akun()
+    cache = _CACHE_TOKEN.get(kunci) or {"token": "", "kedaluwarsa": 0.0}
     if (
         not paksa_baru
-        and _CACHE_TOKEN["token"]
-        and sekarang < _CACHE_TOKEN["kedaluwarsa"]
+        and cache["token"]
+        and sekarang < cache["kedaluwarsa"]
     ):
-        return _CACHE_TOKEN["token"]
+        return cache["token"]
     resp = await client.post(
         TOKEN_URL,
         data={
@@ -122,8 +169,10 @@ async def ambil_access_token(
         umur = int(data.get("expires_in") or 3600)
     except (TypeError, ValueError):
         umur = 3600
-    _CACHE_TOKEN["token"] = token
-    _CACHE_TOKEN["kedaluwarsa"] = sekarang + max(60, umur - MARJIN_TOKEN)
+    _CACHE_TOKEN[kunci] = {
+        "token": token,
+        "kedaluwarsa": sekarang + max(60, umur - MARJIN_TOKEN),
+    }
     return token
 
 
@@ -235,7 +284,7 @@ async def kirim_potongan(
 
 # ---------- Daftar folder (untuk dropdown folder tujuan) ----------
 
-_CACHE_FOLDER: dict = {"waktu": 0.0, "data": None}
+_CACHE_FOLDER: dict[str, dict] = {}
 UMUR_CACHE_FOLDER = 300  # ±5 menit — halaman tidak memanggil API tiap muat
 
 
@@ -250,11 +299,12 @@ async def daftar_folder() -> list[dict]:
     if not terhubung():
         return []
     sekarang = time.monotonic()
+    cache = _CACHE_FOLDER.get(_kunci_akun()) or {"waktu": 0.0, "data": None}
     if (
-        _CACHE_FOLDER["data"] is not None
-        and sekarang - _CACHE_FOLDER["waktu"] < UMUR_CACHE_FOLDER
+        cache["data"] is not None
+        and sekarang - cache["waktu"] < UMUR_CACHE_FOLDER
     ):
-        return _CACHE_FOLDER["data"]
+        return cache["data"]
 
     hasil: list[dict] = []
     async with httpx.AsyncClient(timeout=30) as client:
@@ -285,27 +335,30 @@ async def daftar_folder() -> list[dict]:
             if not page_token:
                 break
 
-    _CACHE_FOLDER["data"] = hasil
-    _CACHE_FOLDER["waktu"] = sekarang
+    _CACHE_FOLDER[_kunci_akun()] = {"data": hasil, "waktu": sekarang}
     return hasil
 
 
 def batalkan_cache_folder():
     """Paksa daftar folder dimuat ulang (mis. sesudah folder dipindah
     ke sampah dari File Manager). Sekalian membatalkan cache daftar
-    video Galeri (issue #11) karena isinya ikut berubah."""
-    _CACHE_FOLDER["data"] = None
-    _CACHE_FOLDER["waktu"] = 0.0
-    _CACHE_VIDEO["data"] = None
-    _CACHE_VIDEO["waktu"] = 0.0
-    _CACHE_VIDEO["kunci"] = None
-    _CACHE_INFO_FOLDER.clear()
+    video Galeri (issue #11) karena isinya ikut berubah. Hanya akun
+    aktif yang dibatalkan — cache akun lain tidak ikut terhapus."""
+    kunci = _kunci_akun()
+    _CACHE_FOLDER.pop(kunci, None)
+    cache_video = _CACHE_VIDEO.get(kunci)
+    if cache_video is not None:
+        cache_video["data"] = None
+        cache_video["waktu"] = 0.0
+        cache_video["kunci"] = None
+    for kunci_info in [k for k in _CACHE_INFO_FOLDER if k[0] == kunci]:
+        del _CACHE_INFO_FOLDER[kunci_info]
 
 
 # Cache metadata folder khusus rantai breadcrumb (issue #30): nama +
 # induk folder nyaris tidak pernah berubah, jadi rantai sampai 10
 # tingkat tidak perlu 10 panggilan API serial di setiap muat halaman.
-_CACHE_INFO_FOLDER: dict[str, tuple[float, dict]] = {}
+_CACHE_INFO_FOLDER: dict[tuple[str, str], tuple[float, dict]] = {}
 UMUR_CACHE_INFO_FOLDER = 300  # detik
 
 
@@ -313,12 +366,13 @@ async def ambil_info_folder_cache(file_id: str) -> dict:
     """Seperti ambil_info_berkas, tetapi hasilnya di-cache 5 menit —
     hanya untuk membangun breadcrumb. Validasi segar (hapus, ekstrak,
     putar) tetap memakai ambil_info_berkas langsung."""
-    entri = _CACHE_INFO_FOLDER.get(file_id)
+    kunci = (_kunci_akun(), file_id)
+    entri = _CACHE_INFO_FOLDER.get(kunci)
     sekarang = time.monotonic()
     if entri and sekarang - entri[0] < UMUR_CACHE_INFO_FOLDER:
         return entri[1]
     info = await ambil_info_berkas(file_id)
-    _CACHE_INFO_FOLDER[file_id] = (sekarang, info)
+    _CACHE_INFO_FOLDER[kunci] = (sekarang, info)
     return info
 
 
@@ -626,7 +680,7 @@ async def pindah_berkas(file_id: str, folder_baru: str = "") -> dict:
 # segar di SETIAP muat /galeri. Umur pendek (60 detik) supaya video
 # yang baru terunggah tetap cepat muncul; dibatalkan juga oleh
 # batalkan_cache_folder().
-_CACHE_VIDEO: dict = {"waktu": 0.0, "kunci": None, "data": None}
+_CACHE_VIDEO: dict[str, dict] = {}
 UMUR_CACHE_VIDEO = 60  # detik
 
 
@@ -646,12 +700,15 @@ async def daftar_video(batas: int = 200, folder_id: str = "") -> list[dict]:
         return []
     kunci_cache = (batas, folder_id)
     sekarang = time.monotonic()
+    cache_video = _CACHE_VIDEO.get(_kunci_akun()) or {
+        "waktu": 0.0, "kunci": None, "data": None,
+    }
     if (
-        _CACHE_VIDEO["data"] is not None
-        and _CACHE_VIDEO["kunci"] == kunci_cache
-        and sekarang - _CACHE_VIDEO["waktu"] < UMUR_CACHE_VIDEO
+        cache_video["data"] is not None
+        and cache_video["kunci"] == kunci_cache
+        and sekarang - cache_video["waktu"] < UMUR_CACHE_VIDEO
     ):
-        return _CACHE_VIDEO["data"]
+        return cache_video["data"]
     kueri = "mimeType contains 'video/' and trashed=false"
     if folder_id and id_valid(folder_id):
         kueri = (
@@ -696,9 +753,9 @@ async def daftar_video(batas: int = 200, folder_id: str = "") -> list[dict]:
             if not page_token:
                 break
     hasil = hasil[:batas]
-    _CACHE_VIDEO["data"] = hasil
-    _CACHE_VIDEO["kunci"] = kunci_cache
-    _CACHE_VIDEO["waktu"] = time.monotonic()
+    _CACHE_VIDEO[_kunci_akun()] = {
+        "data": hasil, "kunci": kunci_cache, "waktu": time.monotonic(),
+    }
     return hasil
 
 

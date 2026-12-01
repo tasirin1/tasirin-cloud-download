@@ -94,6 +94,7 @@ FastAPI.
 | `GOOGLE_CLIENT_SECRET` | Ya | Client secret pasangannya. |
 | `GOOGLE_REFRESH_TOKEN` | Ya | Diperoleh dari tombol "Hubungkan Google Drive" di halaman utama (lihat langkah di bawah). |
 | `DRIVE_FOLDER_ID` | Tidak | ID folder Drive yang menjadi **pilihan awal** dropdown folder tujuan. Kosong = Root My Drive. Sesudah aplikasi jalan, folder bisa diganti per unduhan langsung dari dropdown di halaman. |
+| `PENYIMPANAN_JSON` | Tidak | Akun penyimpanan tambahan (multi-drive): daftar JSON `[{"id","jenis":"gdrive","label","client_id","client_secret","refresh_token"}]`. Cara mudah: buka halaman **Penyimpanan** di aplikasi, hubungkan akun Google lain, lalu tempel entri JSON yang diberikan ke variabel ini. Akun dari `GOOGLE_*` di atas tetap tampil sebagai penyimpanan bawaan. |
 | `PORT` | Tidak | Port server; Koyeb mengisinya otomatis (bawaan 8000). |
 
 Tidak ada satu pun kredensial yang ditulis di repo — semuanya lewat

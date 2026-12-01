@@ -19,7 +19,9 @@ sebaris kecil untuk sheet, menu tema, dan persistensi pilihan).
 import asyncio
 import hmac
 import html
+import json
 import os
+import re
 import secrets
 import time
 from contextlib import asynccontextmanager
@@ -35,7 +37,7 @@ from fastapi.responses import (
     StreamingResponse,
 )
 
-from . import drive, ekstrak, jobs
+from . import drive, ekstrak, jobs, penyimpanan
 
 APP_PASSWORD = os.environ.get("APP_PASSWORD", "")
 PUBLIC_BASE_URL = os.environ.get("PUBLIC_BASE_URL", "").rstrip("/")
@@ -1212,6 +1214,7 @@ def _menu_html(menu_extra: str = "") -> str:
         "aria-label='Menu lainnya' aria-haspopup='true' "
         f"aria-expanded='false'>{_SVG_MORE}</button>"
         "<div id='menuMore' class='more-menu hidden'>"
+        "<a href='/penyimpanan'>Penyimpanan</a>"
         "<button id='tombolTema' type='button'>Tema</button>"
         "<button id='tombolRingkas' type='button'>Tampilan ringkas</button>"
         "<form method='post' action='/job/coba-lagi'>"
@@ -1758,7 +1761,7 @@ def _redirect_uri() -> str:
 
 
 @app.get("/auth/start")
-async def auth_start(request: Request):
+async def auth_start(request: Request, label: str = ""):
     if not sudah_login(request):
         return RedirectResponse("/login", status_code=303)
     if not drive.bisa_hubungkan():
@@ -1779,6 +1782,10 @@ async def auth_start(request: Request):
     state = secrets.token_urlsafe(24)
     _STATE_OAUTH["nilai"] = state
     _STATE_OAUTH["waktu"] = time.time()
+    # Label akun baru (multi-drive): diisi dari halaman Penyimpanan
+    # bila pemilik menghubungkan akun Google LAIN; kosong = alur lama
+    # (refresh token untuk env GOOGLE_REFRESH_TOKEN).
+    _STATE_OAUTH["label"] = label.strip()[:60]
     return RedirectResponse(
         drive.url_konsen(_redirect_uri(), state), status_code=303
     )
@@ -1799,6 +1806,8 @@ async def auth_callback(request: Request, code: str = "", error: str = "",
         and time.time() - _STATE_OAUTH["waktu"] < UMUR_STATE_OAUTH
     )
     _STATE_OAUTH["nilai"] = ""  # sekali pakai, cocok atau tidak
+    label_baru = _STATE_OAUTH.get("label", "")
+    _STATE_OAUTH["label"] = ""
     if not state_cocok:
         return halaman(
             "Hubungkan Drive gagal",
@@ -1832,6 +1841,37 @@ async def auth_callback(request: Request, code: str = "", error: str = "",
             "tombol Hubungkan Google Drive.</p>"
             "<p><a href='/'>Kembali</a></p></div>",
         )
+    if label_baru:
+        # Akun tambahan: tampilkan entri JSON lengkap untuk ditempel
+        # ke env PENYIMPANAN_JSON (tambah ke dalam daftarnya).
+        slug = re.sub(r"[^a-z0-9]+", "-", label_baru.lower()).strip("-")
+        id_baru = f"gdrive-{slug or 'akun'}"
+        akhiran = 2
+        dasar = id_baru
+        while penyimpanan.sah(id_baru):
+            id_baru = f"{dasar}-{akhiran}"
+            akhiran += 1
+        entri = {
+            "id": id_baru,
+            "jenis": "gdrive",
+            "label": label_baru,
+            "client_id": drive.client_id(),
+            "client_secret": drive.client_secret(),
+            "refresh_token": refresh,
+        }
+        return halaman(
+            "Akun Google baru terhubung",
+            "<div class='kartu'><h2>Hampir selesai</h2>"
+            "<p>Tambahkan entri JSON di bawah ini ke dalam daftar di "
+            "environment variable <code>PENYIMPANAN_JSON</code> di "
+            "Koyeb (buat variabelnya bila belum ada, isinya daftar "
+            "<code>[ ... ]</code>), lalu restart aplikasi. Entri ini "
+            "hanya ditampilkan SATU KALI dan tidak disimpan di "
+            "server.</p>"
+            f"<p><code>{html.escape(json.dumps(entri))}</code></p>"
+            "<p><a href='/penyimpanan'>Kembali ke Penyimpanan</a></p>"
+            "</div>",
+        )
     return halaman(
         "Google Drive terhubung",
         "<div class='kartu'><h2>Hampir selesai</h2>"
@@ -1841,6 +1881,57 @@ async def auth_callback(request: Request, code: str = "", error: str = "",
         "di server.</p>"
         f"<p><code>{html.escape(refresh)}</code></p>"
         "<p><a href='/'>Kembali ke halaman utama</a></p></div>",
+    )
+
+
+@app.get("/penyimpanan", response_class=HTMLResponse)
+async def halaman_penyimpanan(request: Request):
+    """Halaman Penyimpanan (multi-drive): daftar akun penyimpanan
+    yang terhubung + formulir menghubungkan akun Google lain.
+    Kredensial tinggal di env Koyeb (PENYIMPANAN_JSON + GOOGLE_*),
+    halaman ini hanya menampilkan status — tidak pernah secret."""
+    if not sudah_login(request):
+        return RedirectResponse("/login", status_code=303)
+    bagian = [kartu_peringatan_sandi()]
+    daftar_simpan = penyimpanan.daftar()
+    if daftar_simpan:
+        baris = []
+        for p in daftar_simpan:
+            status = (
+                "Siap dipakai" if p["siap"]
+                else "Kredensial belum lengkap"
+            )
+            baris.append(
+                "<li><div class='fs-main'><div class='fs-name'>"
+                f"{html.escape(p['label'])}</div>"
+                f"<div class='fs-meta'>{html.escape(p['jenis'])} · "
+                f"{status}</div></div></li>"
+            )
+        bagian.append(
+            "<h2>Penyimpanan terhubung</h2><ul class='list'>"
+            + "".join(baris) + "</ul>"
+        )
+    else:
+        bagian.append(kartu_drive_belum_terhubung())
+    bagian.append(
+        "<div class='kartu'><h2>Hubungkan akun Google lain</h2>"
+        "<p>Akun tambahan memakai client OAuth yang sama; sesudah "
+        "menyetujui di Google, kamu akan diberi entri JSON untuk "
+        "ditempel ke env <code>PENYIMPANAN_JSON</code> di Koyeb, "
+        "lalu restart. Sesudah itu akunnya muncul sebagai pilihan "
+        "penyimpanan di lembar tambah unduhan, File Manager, dan "
+        "Galeri.</p>"
+        "<form method='get' action='/auth/start'>"
+        "<input type='text' name='label' required maxlength='60' "
+        "aria-label='Nama akun' "
+        "placeholder='Nama akun (mis. Drive Kerja)'>"
+        "<div class='form-row'>"
+        "<button type='submit' class='btn-main'>Hubungkan akun "
+        "Google</button></div></form></div>"
+    )
+    return halaman(
+        "Penyimpanan — Tasirin Cloud Download",
+        "".join(bagian), navigasi="",
     )
 
 
@@ -1868,11 +1959,20 @@ async def tambah_job(
     url: str = Form(...),
     nama_file: str = Form(""),
     folder_id: str = Form(""),
+    penyimpanan_id: str = Form(""),
 ):
     if not sudah_login(request):
         return RedirectResponse("/login", status_code=303)
     url = url.strip()
     if url.startswith(("http://", "https://")):
+        # Penyimpanan tujuan: ID tak dikenal turun ke bawaan; konteks
+        # dipasang supaya validasi folder membaca akun yang benar.
+        sid = (
+            penyimpanan_id.strip()
+            if penyimpanan.sah(penyimpanan_id.strip())
+            else penyimpanan.bawaan_id()
+        )
+        penyimpanan.pasang(sid)
         folder_id = folder_id.strip()
         folder_nama = ""
         if folder_id and not drive.id_valid(folder_id):
@@ -1897,8 +1997,30 @@ async def tambah_job(
                     folder_id = ""
             except Exception:
                 folder_nama = ""
-        await jobs.tambah_async(url, nama_file, folder_id, folder_nama)
+        await jobs.tambah_async(
+            url, nama_file, folder_id, folder_nama, penyimpanan_id=sid
+        )
     return RedirectResponse("/", status_code=303)
+
+
+@app.get("/api/folder")
+async def api_folder(request: Request, s: str = ""):
+    """Daftar folder satu penyimpanan sebagai JSON — dipakai pemilih
+    penyimpanan di lembar tambah untuk mengisi ulang dropdown folder
+    tanpa memuat ulang halaman."""
+    if not sudah_login(request):
+        return JSONResponse({"folder": []}, status_code=403)
+    sid = s.strip() if penyimpanan.sah(s.strip()) else (
+        penyimpanan.bawaan_id()
+    )
+    penyimpanan.pasang(sid)
+    try:
+        data = await drive.daftar_folder()
+    except Exception:
+        data = []
+    return JSONResponse(
+        {"folder": [{"id": f["id"], "name": f["name"]} for f in data]}
+    )
 
 
 _SVG_STRIP_AKTIF = _SVG_TAB_UNDUH
@@ -1956,7 +2078,9 @@ def _strip_ringkasan(daftar: list, saring: str = "") -> str:
     )
 
 
-def _lembar_tambah(opsi_html: str, catatan_folder: str) -> str:
+def _lembar_tambah(
+    opsi_html: str, catatan_folder: str, penyimpanan_html: str = ""
+) -> str:
     """FAB + bottom sheet formulir tambah unduhan (pola .fab/.sheet/
     .add-sheet acuan). JS sebaris kecil hanya membuka/menutup sheet;
     tanpa JS, <noscript> menampilkan sheet sebagai blok biasa."""
@@ -1974,7 +2098,8 @@ def _lembar_tambah(opsi_html: str, catatan_folder: str) -> str:
         "<textarea id='url' name='url' rows='2' required "
         "aria-label='URL file' "
         "placeholder='URL file atau tautan video (https://…)'></textarea>"
-        "<select name='folder_id' id='folderTujuan' "
+        + penyimpanan_html
+        + "<select name='folder_id' id='folderTujuan' "
         "aria-label='Folder tujuan'>"
         + opsi_html
         + "</select>"
@@ -2035,7 +2160,41 @@ def _lembar_tambah(opsi_html: str, catatan_folder: str) -> str:
         "if(sel.options[i].value===simpan){sel.selectedIndex=i;"
         "break}}}}catch(e){}"
         "sel.addEventListener('change',function(){"
-        "try{localStorage.setItem('tcd_folder',sel.value)}catch(e){}});}"
+        "try{localStorage.setItem('tcd_folder',sel.value);"
+        "var ps=document.getElementById('penyimpananTujuan');"
+        "if(ps)localStorage.setItem('tcd_folder_'+ps.value,sel.value);"
+        "}catch(e){}});}"
+        "var ps=document.getElementById('penyimpananTujuan');"
+        "if(ps&&ps.tagName==='SELECT'&&sel){"
+        "function pulihFolder(){try{"
+        "var kunci='tcd_folder_'+ps.value;"
+        "var v=localStorage.getItem(kunci);"
+        "if(v===null&&ps.value===ps.getAttribute('data-bawaan'))"
+        "v=localStorage.getItem('tcd_folder');"
+        "if(v!==null){for(var i=0;i<sel.options.length;i++){"
+        "if(sel.options[i].value===v){sel.selectedIndex=i;break}}}}"
+        "catch(e){}}"
+        "ps.addEventListener('change',function(){"
+        "try{localStorage.setItem('tcd_penyimpanan',ps.value)}"
+        "catch(e){}"
+        "sel.innerHTML='';var ro=document.createElement('option');"
+        "ro.value='';ro.textContent='Root My Drive';"
+        "sel.appendChild(ro);"
+        "fetch('/api/folder?s='+encodeURIComponent(ps.value))"
+        ".then(function(r){return r.json()})"
+        ".then(function(d){(d.folder||[]).forEach(function(f){"
+        "var o=document.createElement('option');o.value=f.id;"
+        "o.textContent=f.name;sel.appendChild(o)});pulihFolder()})"
+        ".catch(function(){});});"
+        "try{var sp=localStorage.getItem('tcd_penyimpanan');"
+        "if(sp){for(var j=0;j<ps.options.length;j++){"
+        "if(ps.options[j].value===sp){ps.selectedIndex=j;break}}}}"
+        "catch(e){}"
+        "if(ps.value!==ps.getAttribute('data-terpilih')){"
+        "ps.dispatchEvent(new Event('change'))}else{pulihFolder()}}"
+        "else if(ps){try{"
+        "var sp2=localStorage.getItem('tcd_penyimpanan');"
+        "if(sp2)ps.value=sp2;}catch(e){}}"
         "})();</script>"
     )
 
@@ -2046,6 +2205,35 @@ async def beranda(request: Request):
         return RedirectResponse("/login", status_code=303)
 
     bagian = [kartu_peringatan_sandi()]
+
+    # Multi-drive: konteks = penyimpanan bawaan; pemilih penyimpanan
+    # di lembar tambah hanya tampil sebagai <select> bila ada lebih
+    # dari satu penyimpanan (satu-satunya → input tersembunyi).
+    daftar_simpan = penyimpanan.daftar()
+    id_simpan = penyimpanan.bawaan_id()
+    penyimpanan.pasang(id_simpan)
+    if len(daftar_simpan) > 1:
+        opsi_simpan = "".join(
+            f"<option value='{html.escape(p['id'])}'"
+            f"{' selected' if p['id'] == id_simpan else ''}>"
+            f"{html.escape(p['label'])}</option>"
+            for p in daftar_simpan
+        )
+        penyimpanan_html = (
+            "<select name='penyimpanan_id' id='penyimpananTujuan' "
+            f"data-bawaan='{html.escape(id_simpan)}' "
+            f"data-terpilih='{html.escape(id_simpan)}' "
+            "aria-label='Penyimpanan tujuan'>"
+            + opsi_simpan + "</select>"
+        )
+    elif daftar_simpan:
+        penyimpanan_html = (
+            "<input type='hidden' name='penyimpanan_id' "
+            "id='penyimpananTujuan' "
+            f"value='{html.escape(daftar_simpan[0]['id'])}'>"
+        )
+    else:
+        penyimpanan_html = ""
 
     # Status Google Drive + daftar folder untuk dropdown tujuan.
     folder_tersedia: list[dict] = []
@@ -2133,22 +2321,36 @@ async def beranda(request: Request):
     return halaman(
         "Tasirin Cloud Download", "".join(bagian), refresh,
         navigasi="unduh",
-        fab_sheet=_lembar_tambah("".join(opsi), catatan_folder),
+        fab_sheet=_lembar_tambah(
+            "".join(opsi), catatan_folder, penyimpanan_html
+        ),
         menu_oleh_isi=True,
     )
 
 
 # ---------- File Manager ----------
 
-def _ke_files(folder: str, pesan: str) -> RedirectResponse:
-    """Redirect ke File Manager dengan folder + pesan yang ter-encode."""
+def _ke_files(
+    folder: str, pesan: str, s: str = ""
+) -> RedirectResponse:
+    """Redirect ke File Manager dengan folder + pesan yang ter-encode
+    (+ id penyimpanan aktif supaya File Manager tidak melompat akun)."""
     params = []
+    if s:
+        params.append(f"s={quote(s)}")
     if folder:
         params.append(f"folder={quote(folder)}")
     if pesan:
         params.append(f"pesan={quote(pesan)}")
     url = "/files" + ("?" + "&".join(params) if params else "")
     return RedirectResponse(url, status_code=303)
+
+
+def _sid_dari(s: str) -> str:
+    """Resolusi id penyimpanan dari masukan pengguna: ID yang tidak
+    dikenal turun ke penyimpanan bawaan."""
+    s = (s or "").strip()
+    return s if penyimpanan.sah(s) else penyimpanan.bawaan_id()
 
 
 # Sheet aksi per baris File Manager (pola fsSheet acuan: .sheet/
@@ -2172,6 +2374,8 @@ _LEMBAR_FS = (
 # itu; pemanggilan kirimForm(...) di dalam IIFE naik ke global ini.
 _JS_KIRIM_FORM = (
     "<script>window.kirimForm=function(action,fields){"
+    "if(window.PENYIMPANAN_ID&&!fields.s)"
+    "fields.s=window.PENYIMPANAN_ID;"
     "var f=document.createElement('form');"
     "f.method='post';f.action=action;"
     "for(var k in fields){var i=document.createElement('input');"
@@ -2270,7 +2474,7 @@ def _lembar_pilih_folder(daftar: list[dict]) -> str:
     )
 
 
-def _lembar_folder_baru(folder_id: str) -> str:
+def _lembar_folder_baru(folder_id: str, s: str = "") -> str:
     """Sheet buat folder baru di dalam folder yang sedang dibuka
     (pola .sheet/.add-sheet acuan); kirim POST /files/folder-baru."""
     return (
@@ -2280,6 +2484,7 @@ def _lembar_folder_baru(folder_id: str) -> str:
         "<div class='sheet-title'>Folder baru</div>"
         f"<input type='hidden' name='induk' "
         f"value='{html.escape(folder_id)}'>"
+        f"<input type='hidden' name='s' value='{html.escape(s)}'>"
         "<input type='text' name='nama' required maxlength='100' "
         "aria-label='Nama folder' placeholder='Nama folder'>"
         "<div class='form-row'>"
@@ -2413,9 +2618,16 @@ def _skrip_fs2(folder_id: str) -> str:
 
 
 @app.get("/files", response_class=HTMLResponse)
-async def file_manager(request: Request, folder: str = "", pesan: str = ""):
+async def file_manager(
+    request: Request, folder: str = "", pesan: str = "", s: str = ""
+):
     if not sudah_login(request):
         return RedirectResponse("/login", status_code=303)
+    # Penyimpanan aktif halaman ini (multi-drive): semua panggilan
+    # drive di bawah berjalan pada akun ini.
+    sid = _sid_dari(s)
+    penyimpanan.pasang(sid)
+    daftar_simpan = penyimpanan.daftar()
 
     bagian = [kartu_peringatan_sandi()]
     if pesan:
@@ -2459,13 +2671,14 @@ async def file_manager(request: Request, folder: str = "", pesan: str = ""):
     remah = []
     kelas_root = "fs-crumb on" if not rantai else "fs-crumb"
     remah.append(
-        f"<a class='{kelas_root}' href='/files'>My Drive</a>"
+        f"<a class='{kelas_root}' href='/files?s={sid}'>My Drive</a>"
     )
     for i, (fid, fnama) in enumerate(rantai):
         remah.append("<span class='fs-crumb-sep'>›</span>")
         kelas = "fs-crumb on" if i == len(rantai) - 1 else "fs-crumb"
         remah.append(
-            f"<a class='{kelas}' href='/files?folder={html.escape(fid)}'>"
+            f"<a class='{kelas}' "
+            f"href='/files?s={sid}&folder={html.escape(fid)}'>"
             f"{html.escape(fnama)}</a>"
         )
     bagian.append(
@@ -2475,6 +2688,19 @@ async def file_manager(request: Request, folder: str = "", pesan: str = ""):
     # Menu titik-tiga tepat DI BAWAH bar breadcrumb (permintaan owner
     # v0.12.2) — halaman() tidak menyisipkan baris menu lagi di sini.
     bagian.append(f"<div class='menu-row'>{_menu_html(_MENU_FS)}</div>")
+    if len(daftar_simpan) > 1:
+        opsi_simpan = "".join(
+            f"<option value='{html.escape(p['id'])}'"
+            f"{' selected' if p['id'] == sid else ''}>"
+            f"{html.escape(p['label'])}</option>"
+            for p in daftar_simpan
+        )
+        bagian.append(
+            "<div class='menu-row'><label class='kecil'>Penyimpanan "
+            "<select id='pilihSimpanFiles' "
+            'onchange="location.href=\'/files?s=\'+this.value">'
+            + opsi_simpan + "</select></label></div>"
+        )
 
     try:
         isi = await drive.daftar_isi_folder(folder_id)
@@ -2531,7 +2757,8 @@ async def file_manager(request: Request, folder: str = "", pesan: str = ""):
             putar = ""
             if entri["folder"]:
                 nama_teks = (
-                    f"<a href='/files?folder={html.escape(entri['id'])}'>"
+                    f"<a href='/files?s={sid}&folder="
+                    f"{html.escape(entri['id'])}'>"
                     f"{nama_esc}</a>"
                 )
             else:
@@ -2553,7 +2780,8 @@ async def file_manager(request: Request, folder: str = "", pesan: str = ""):
                     putar = (
                         f"<a class='fs-stream-btn' "
                         f"href='/galeri?tonton="
-                        f"{html.escape(entri['id'])}' title='Putar' "
+                        f"{html.escape(entri['id'])}&s={sid}' "
+                        f"title='Putar' "
                         f"aria-label='Putar video'>{_SVG_AKSI_PUTAR}</a>"
                     )
             # Satu tombol aksi per baris (pola .fs-more-btn acuan)
@@ -2592,9 +2820,12 @@ async def file_manager(request: Request, folder: str = "", pesan: str = ""):
     # Komponen operasi berkas v0.12.0: sheet pilih folder, sheet
     # folder baru, bilah batch, dan JS-nya — tampil di folder kosong
     # maupun berisi (Folder baru tetap berguna di folder kosong).
+    bagian.append(
+        f"<script>window.PENYIMPANAN_ID='{sid}'</script>"
+    )
     bagian.append(_JS_KIRIM_FORM)
     bagian.append(_lembar_pilih_folder(semua_folder))
-    bagian.append(_lembar_folder_baru(folder_id))
+    bagian.append(_lembar_folder_baru(folder_id, sid))
     bagian.append(_BILAH_BATCH)
     bagian.append(_skrip_fs2(folder_id))
 
@@ -2618,10 +2849,17 @@ async def file_manager(request: Request, folder: str = "", pesan: str = ""):
 
 @app.post("/files/ekstrak")
 async def files_ekstrak(
-    request: Request, file_id: str = Form(...), folder: str = Form("")
+    request: Request, file_id: str = Form(...), folder: str = Form(""),
+    s: str = Form(""),
 ):
     if not sudah_login(request):
         return RedirectResponse("/login", status_code=303)
+    sid = _sid_dari(s)
+    penyimpanan.pasang(sid)
+    _ke_files_global = globals()["_ke_files"]
+
+    def _ke_files(folder, pesan, _asli=_ke_files_global, _sid=sid):
+        return _asli(folder, pesan, _sid)
     folder = folder.strip()
     if not drive.terhubung():
         return _ke_files(folder, "Google Drive belum terhubung.")
@@ -2639,13 +2877,13 @@ async def files_ekstrak(
             ".zip, .tar, .tar.gz, .tgz, .rar, .7z.",
         )
     induk = (info.get("parents") or [""])[0]
-    if jobs.ekstrak_aktif(info["id"]) is not None:
+    if jobs.ekstrak_aktif(info["id"], sid) is not None:
         return _ke_files(
             folder,
             f"Ekstrak {nama} sudah sedang berjalan — tidak dibuat "
             "duplikat. Pantau statusnya di daftar tugas di bawah.",
         )
-    jobs.tambah_ekstrak(info["id"], nama, induk)
+    jobs.tambah_ekstrak(info["id"], nama, induk, penyimpanan_id=sid)
     return _ke_files(
         folder,
         f"Ekstrak {nama} dimulai — pantau statusnya di daftar tugas "
@@ -2655,10 +2893,17 @@ async def files_ekstrak(
 
 @app.post("/files/hapus")
 async def files_hapus(
-    request: Request, file_id: str = Form(...), folder: str = Form("")
+    request: Request, file_id: str = Form(...), folder: str = Form(""),
+    s: str = Form(""),
 ):
     if not sudah_login(request):
         return RedirectResponse("/login", status_code=303)
+    sid = _sid_dari(s)
+    penyimpanan.pasang(sid)
+    _ke_files_global = globals()["_ke_files"]
+
+    def _ke_files(folder, pesan, _asli=_ke_files_global, _sid=sid):
+        return _asli(folder, pesan, _sid)
     folder = folder.strip()
     try:
         info = await drive.ambil_info_berkas(file_id)
@@ -2671,10 +2916,17 @@ async def files_hapus(
 
 @app.post("/files/folder-baru")
 async def files_folder_baru(
-    request: Request, nama: str = Form(""), induk: str = Form("")
+    request: Request, nama: str = Form(""), induk: str = Form(""),
+    s: str = Form(""),
 ):
     if not sudah_login(request):
         return RedirectResponse("/login", status_code=303)
+    sid = _sid_dari(s)
+    penyimpanan.pasang(sid)
+    _ke_files_global = globals()["_ke_files"]
+
+    def _ke_files(folder, pesan, _asli=_ke_files_global, _sid=sid):
+        return _asli(folder, pesan, _sid)
     induk = induk.strip()
     if induk and not drive.id_valid(induk):
         induk = ""
@@ -2718,6 +2970,7 @@ async def files_aksi(
     ids: str = Form(""),
     tujuan: str = Form(""),
     induk: str = Form(""),
+    s: str = Form(""),
 ):
     """Satu endpoint aksi berkas File Manager: salin | pindah | hapus.
 
@@ -2729,6 +2982,12 @@ async def files_aksi(
     """
     if not sudah_login(request):
         return RedirectResponse("/login", status_code=303)
+    sid = _sid_dari(s)
+    penyimpanan.pasang(sid)
+    _ke_files_global = globals()["_ke_files"]
+
+    def _ke_files(folder, pesan, _asli=_ke_files_global, _sid=sid):
+        return _asli(folder, pesan, _sid)
     induk = induk.strip()
     if induk and not drive.id_valid(induk):
         induk = ""
@@ -2834,7 +3093,7 @@ async def files_aksi(
 BATAS_VIDEO_GALERI = 200
 
 
-def _sel_galeri(v: dict, folder_id: str) -> str:
+def _sel_galeri(v: dict, folder_id: str, s: str = "") -> str:
     """Satu kartu video galeri (pola .gal-cell/.gal-thumb/.gal-info
     acuan): petak 16:9 dengan lencana ekstensi + tombol putar, nama,
     ukuran, tanggal. Ketuk → halaman galeri dengan pemutar (?tonton=).
@@ -2845,6 +3104,8 @@ def _sel_galeri(v: dict, folder_id: str) -> str:
     tautan = f"/galeri?tonton={html.escape(v['id'])}"
     if folder_id:
         tautan += f"&folder={html.escape(folder_id)}"
+    if s:
+        tautan += f"&s={html.escape(s)}"
     ukuran = format_ukuran(v["size"]) if v["size"] is not None else ""
     tgl = format_tanggal(v["modifiedTime"])
     return (
@@ -2863,9 +3124,13 @@ def _sel_galeri(v: dict, folder_id: str) -> str:
 
 
 @app.get("/galeri", response_class=HTMLResponse)
-async def galeri(request: Request, folder: str = "", tonton: str = ""):
+async def galeri(
+    request: Request, folder: str = "", tonton: str = "", s: str = ""
+):
     if not sudah_login(request):
         return RedirectResponse("/login", status_code=303)
+    sid = _sid_dari(s)
+    penyimpanan.pasang(sid)
 
     bagian = [kartu_peringatan_sandi()]
     if not drive.terhubung():
@@ -2901,7 +3166,8 @@ async def galeri(request: Request, folder: str = "", tonton: str = ""):
                 "<div class='kartu pemutar'>"
                 f"<h2>{html.escape(info.get('name', ''))}</h2>"
                 f"<video controls preload='metadata' playsinline "
-                f"src='/galeri/putar/{html.escape(tonton_id)}'></video>"
+                f"src='/galeri/putar/{html.escape(tonton_id)}?s={sid}'>"
+                "</video>"
                 f"<div class='meta'><span>"
                 f"{html.escape(' · '.join(meta))}</span></div>"
                 "<p class='kecil'>Video diputar streaming dari Google "
@@ -2935,6 +3201,7 @@ async def galeri(request: Request, folder: str = "", tonton: str = ""):
     # pengguna: pengaturan jangan menumpuk di halaman).
     menu_saring = (
         "<form class='menu-saring' method='get' action='/galeri'>"
+        f"<input type='hidden' name='s' value='{sid}'>"
         "<label for='saringFolder'>Saring folder</label>"
         "<select id='saringFolder' name='folder'>"
         + "".join(opsi_folder)
@@ -2976,7 +3243,7 @@ async def galeri(request: Request, folder: str = "", tonton: str = ""):
     else:
         bagian.append(
             "<div class='gal-grid'>"
-            + "".join(_sel_galeri(v, folder_id) for v in video)
+            + "".join(_sel_galeri(v, folder_id, sid) for v in video)
             + "</div>"
         )
     return halaman(
@@ -2987,13 +3254,14 @@ async def galeri(request: Request, folder: str = "", tonton: str = ""):
 
 
 @app.get("/galeri/putar/{file_id}")
-async def galeri_putar(request: Request, file_id: str):
+async def galeri_putar(request: Request, file_id: str, s: str = ""):
     """Streaming putar video: teruskan permintaan ke Drive (alt=media)
     dengan header Range dari browser, jawab dengan status + header
     Drive (206 + Content-Range untuk potongan, 200 utuh). Isi mengalir
     per potongan — tidak ditampung di memori/disk server."""
     if not sudah_login(request):
         return RedirectResponse("/login", status_code=303)
+    penyimpanan.pasang(_sid_dari(s))
     if not drive.id_valid(file_id):
         return JSONResponse(
             {"error": "ID berkas tidak valid."}, status_code=400

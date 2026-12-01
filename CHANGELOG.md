@@ -2,6 +2,10 @@
 
 Semua perubahan penting proyek ini dicatat di berkas ini.
 
+## [0.13.0] - 2026-12-01
+
+Multi-drive fase 1: banyak akun Google Drive — modul penyimpanan (PENYIMPANAN_JSON + akun bawaan env lama), pemilih penyimpanan di lembar tambah + File Manager + Galeri, halaman /penyimpanan, hubungkan akun Google lain lewat label (callback memberi entri JSON), konteks kredensial per akun di drive (contextvar + cache per akun), job menyimpan penyimpanan_id
+
 ## [0.12.51] - 2026-12-01
 
 ### Diperbaiki

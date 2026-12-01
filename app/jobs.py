@@ -17,11 +17,11 @@ from urllib.parse import unquote, unquote_to_bytes, urljoin, urlparse
 
 import httpx
 
-from . import drive, ekstrak, video
+from . import drive, ekstrak, penyimpanan, video
 
 USER_AGENT = (
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
-    "(KHTML, like Gecko) Chrome/126.0 Safari/537.36 TasirinCloudDownload/0.12.51"
+    "(KHTML, like Gecko) Chrome/126.0 Safari/537.36 TasirinCloudDownload/0.13.0"
 )
 
 MAKS_PARALEL = 2
@@ -54,6 +54,10 @@ class Job:
     catatan: str = ""  # ringkasan hasil (mis. jumlah berkas ekstrak)
     folder_id: str = ""  # ID folder Drive tujuan; kosong = root My Drive
     folder_nama: str = ""  # nama folder tujuan untuk ditampilkan di UI
+    # Penyimpanan tujuan (multi-drive): ID dari modul penyimpanan;
+    # kosong = penyimpanan bawaan (env lama). Folder ID hanya berlaku
+    # di dalam penyimpanan ini.
+    penyimpanan_id: str = ""
     # Nama sementara dari URL — ditampilkan selagi nama asli (dari header
     # respons) belum diketahui; digantikan nama_file begitu terdeteksi.
     nama_sementara: str = ""
@@ -124,17 +128,21 @@ def _pangkas_selesai():
 
 
 def tambah(
-    url: str, nama_file: str, folder_id: str = "", folder_nama: str = ""
+    url: str, nama_file: str, folder_id: str = "", folder_nama: str = "",
+    penyimpanan_id: str = "",
 ) -> Job:
     # Deteksi jenis: URL yang dikenali extractor yt-dlp non-generic
     # adalah tautan halaman video → job video; sisanya job unduh biasa
     # (perilaku lama tidak berubah).
     jenis = "video" if video.url_video(url) else "unduh"
-    return _antrekan(url, nama_file, folder_id, folder_nama, jenis)
+    return _antrekan(
+        url, nama_file, folder_id, folder_nama, jenis, penyimpanan_id
+    )
 
 
 async def tambah_async(
-    url: str, nama_file: str, folder_id: str = "", folder_nama: str = ""
+    url: str, nama_file: str, folder_id: str = "", folder_nama: str = "",
+    penyimpanan_id: str = "",
 ) -> Job:
     """Versi async tambah() untuk handler request (issue #35):
     deteksi jenis URL melawan ±1.750 extractor yt-dlp adalah kerja
@@ -144,13 +152,13 @@ async def tambah_async(
     is_video = await asyncio.to_thread(video.url_video, url)
     return _antrekan(
         url, nama_file, folder_id, folder_nama,
-        "video" if is_video else "unduh",
+        "video" if is_video else "unduh", penyimpanan_id,
     )
 
 
 def _antrekan(
     url: str, nama_file: str, folder_id: str, folder_nama: str,
-    jenis: str,
+    jenis: str, penyimpanan_id: str = "",
 ) -> Job:
     job = Job(
         url=url,
@@ -158,6 +166,7 @@ def _antrekan(
         jenis=jenis,
         folder_id=folder_id.strip(),
         folder_nama=folder_nama.strip(),
+        penyimpanan_id=penyimpanan_id.strip(),
     )
     if not job.nama_file:
         if jenis == "video":
@@ -171,20 +180,25 @@ def _antrekan(
     return job
 
 
-def ekstrak_aktif(arsip_id: str) -> Job | None:
+def ekstrak_aktif(arsip_id: str, penyimpanan_id: str = "") -> Job | None:
     """Job ekstrak yang sedang antre/jalan untuk arsip ini, bila ada
-    (penjaga duplikat issue #29)."""
+    (penjaga duplikat issue #29). ID arsip yang sama di penyimpanan
+    berbeda adalah job yang berbeda."""
     for j in DAFTAR.values():
         if (
             j.jenis == "ekstrak"
             and j.arsip_id == arsip_id
+            and j.penyimpanan_id == penyimpanan_id
             and j.status in ("antre", "jalan")
         ):
             return j
     return None
 
 
-def tambah_ekstrak(arsip_id: str, arsip_nama: str, folder_induk: str) -> Job:
+def tambah_ekstrak(
+    arsip_id: str, arsip_nama: str, folder_induk: str,
+    penyimpanan_id: str = "",
+) -> Job:
     """Buat job ekstrak arsip dari File Manager.
 
     arsip_id + arsip_nama berasal dari metadata Drive API (sudah
@@ -192,7 +206,7 @@ def tambah_ekstrak(arsip_id: str, arsip_nama: str, folder_induk: str) -> Job:
     Bila ekstrak arsip yang sama masih antre/jalan, job lama yang
     dikembalikan (tidak dibuat duplikat).
     """
-    ada = ekstrak_aktif(arsip_id)
+    ada = ekstrak_aktif(arsip_id, penyimpanan_id)
     if ada is not None:
         return ada
     job = Job(
@@ -203,6 +217,7 @@ def tambah_ekstrak(arsip_id: str, arsip_nama: str, folder_induk: str) -> Job:
         arsip_nama=arsip_nama,
         folder_induk=folder_induk,
         folder_id=folder_induk,
+        penyimpanan_id=penyimpanan_id,
     )
     DAFTAR[job.id] = job
     ANTREAN.put_nowait(job)
@@ -825,6 +840,10 @@ async def _url_aman(url: str) -> bool:
 
 async def _proses(job: Job):
     """Satu job: unduh streaming → buffer potongan → unggah resumable."""
+    # Pasang kredensial penyimpanan tujuan job ini ke konteks drive
+    # (multi-drive): semua panggilan drive.* di bawah memakai akun
+    # yang dipilih pemilik saat membuat job.
+    penyimpanan.pasang(job.penyimpanan_id)
     if job.jenis == "ekstrak":
         await _proses_ekstrak(job)
         return
