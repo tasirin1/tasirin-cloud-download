@@ -2849,7 +2849,10 @@ async def galeri(request: Request, folder: str = "", tonton: str = ""):
     )
 
     try:
-        video = await drive.daftar_video(BATAS_VIDEO_GALERI)
+        video = await drive.daftar_video(
+            BATAS_VIDEO_GALERI,
+            folder_id if drive.id_valid(folder_id) else "",
+        )
     except Exception as e:
         bagian.append(
             "<p><span class='gagal'>Daftar video gagal dimuat: "
@@ -2860,11 +2863,6 @@ async def galeri(request: Request, folder: str = "", tonton: str = ""):
             "".join(bagian), navigasi="galeri", kelas_wrap="gal-wrap",
             menu_extra=menu_saring,
         )
-
-    if folder_id:
-        video = [
-            v for v in video if folder_id in (v.get("parents") or [])
-        ]
 
     bagian.append(
         "<div class='gal-toolbar page-head'><div><h2>Galeri Video</h2>"

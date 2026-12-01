@@ -475,9 +475,13 @@ async def pindah_berkas(file_id: str, folder_baru: str = "") -> dict:
 
 # ---------- Galeri video: daftar + streaming putar ----------
 
-async def daftar_video(batas: int = 200) -> list[dict]:
-    """Daftar berkas video (mimeType video/*) di SELURUH Drive pemilik,
-    terbaru dulu, maksimal `batas` entri.
+async def daftar_video(batas: int = 200, folder_id: str = "") -> list[dict]:
+    """Daftar berkas video (mimeType video/*), terbaru dulu, maksimal
+    `batas` entri. Tanpa folder_id: di SELURUH Drive pemilik. Dengan
+    folder_id: hanya isi folder itu — penyaringan dilakukan di
+    SERVER Drive lewat klausa 'in parents', BUKAN menyaring hasil
+    global sesudahnya (dulu folder lama bisa tampil kosong palsu
+    karena videonya tidak masuk 200 terbaru global — issue #9).
 
     Tiap entri: {"id", "name", "mimeType", "size" (int|None),
     "modifiedTime", "parents"}. Mengembalikan [] bila Drive belum
@@ -485,13 +489,19 @@ async def daftar_video(batas: int = 200) -> list[dict]:
     """
     if not terhubung():
         return []
+    kueri = "mimeType contains 'video/' and trashed=false"
+    if folder_id and id_valid(folder_id):
+        kueri = (
+            "mimeType contains 'video/' "
+            f"and '{folder_id.strip()}' in parents and trashed=false"
+        )
     hasil: list[dict] = []
     async with httpx.AsyncClient(timeout=30) as client:
         token = await ambil_access_token(client)
         page_token = ""
         while len(hasil) < batas:
             params = {
-                "q": "mimeType contains 'video/' and trashed=false",
+                "q": kueri,
                 "fields": "nextPageToken,files(id,name,mimeType,size,"
                 "modifiedTime,parents)",
                 "pageSize": "100",

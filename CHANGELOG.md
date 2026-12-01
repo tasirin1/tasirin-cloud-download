@@ -2,6 +2,11 @@
 
 Semua perubahan penting proyek ini dicatat di berkas ini.
 
+## [0.12.12] - 2026-12-01
+
+### Diperbaiki
+- Saringan folder Galeri tidak lagi bisa tampil kosong palsu: penyaringan kini dilakukan di server Google Drive (klausa in parents pada kueri) sebelum batas 200 video diterapkan, bukan menyaring 200 video terbaru global sesudahnya (issue #9).
+
 ## [0.12.11] - 2026-12-01
 
 ### Diperbaiki
