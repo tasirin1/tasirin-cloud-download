@@ -1666,6 +1666,26 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="Tasirin Cloud Download", lifespan=lifespan)
 
 
+@app.middleware("http")
+async def _header_keamanan(request: Request, call_next):
+    """Header keamanan di semua respons (issue #26): anti-clickjacking
+    (frame-ancestors + X-Frame-Options), nosniff, dan CSP yang membatasi
+    sumber skrip/gaya ke aplikasi sendiri — skrip & gaya sebaris yang
+    memang dipakai halaman tetap diizinkan ('unsafe-inline'), tetapi
+    skrip dari domain lain dan pembingkaian dari mana pun ditolak."""
+    resp = await call_next(request)
+    resp.headers["Content-Security-Policy"] = (
+        "default-src 'self'; script-src 'self' 'unsafe-inline'; "
+        "style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; "
+        "media-src 'self'; frame-ancestors 'none'; base-uri 'self'; "
+        "form-action 'self'"
+    )
+    resp.headers["X-Frame-Options"] = "DENY"
+    resp.headers["X-Content-Type-Options"] = "nosniff"
+    resp.headers["Referrer-Policy"] = "same-origin"
+    return resp
+
+
 @app.get("/healthz")
 async def healthz():
     return JSONResponse({"status": "ok"})

@@ -2,6 +2,11 @@
 
 Semua perubahan penting proyek ini dicatat di berkas ini.
 
+## [0.12.30] - 2026-12-01
+
+### Ditambahkan
+- Header keamanan di semua respons: CSP (frame-ancestors 'none'), X-Frame-Options DENY, X-Content-Type-Options nosniff, Referrer-Policy same-origin — anti-clickjacking dan rem lapis kedua untuk XSS (issue #26).
+
 ## [0.12.29] - 2026-12-01
 
 ### Diperbaiki
