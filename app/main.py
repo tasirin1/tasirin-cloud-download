@@ -22,6 +22,7 @@ import html
 import os
 from contextlib import asynccontextmanager
 from datetime import datetime
+from zoneinfo import ZoneInfo
 from urllib.parse import quote
 
 from fastapi import FastAPI, Form, Request
@@ -1003,9 +1004,9 @@ _FAVICON = (
 # <head> sebelum CSS dilukis supaya tidak ada kedip tema; skrip
 # pendamping di topbar memasang tombol Tema di menu titik-tiga.
 _SKRIP_TEMA_AWAL = (
-    "<script>(function(){var m='light';"
-    "try{m=localStorage.getItem('tcd_theme')||'light'}catch(e){}"
-    "if(m!=='auto'&&m!=='light'&&m!=='dark')m='light';"
+    "<script>(function(){var m='dark';"
+    "try{m=localStorage.getItem('tcd_theme')||'dark'}catch(e){}"
+    "if(m!=='auto'&&m!=='light'&&m!=='dark')m='dark';"
     "var gelap=m==='dark'||(m==='auto'&&window.matchMedia&&"
     "window.matchMedia('(prefers-color-scheme: dark)').matches);"
     "document.documentElement.setAttribute('data-theme',"
@@ -1014,9 +1015,9 @@ _SKRIP_TEMA_AWAL = (
 
 _SKRIP_TEMA = (
     "<script>(function(){"
-    "var KEY='tcd_theme',mode='light';"
-    "try{mode=localStorage.getItem(KEY)||'light'}catch(e){}"
-    "if(mode!=='auto'&&mode!=='light'&&mode!=='dark')mode='light';"
+    "var KEY='tcd_theme',mode='dark';"
+    "try{mode=localStorage.getItem(KEY)||'dark'}catch(e){}"
+    "if(mode!=='auto'&&mode!=='light'&&mode!=='dark')mode='dark';"
     "var mq=window.matchMedia?window.matchMedia("
     "'(prefers-color-scheme: dark)'):null;"
     "var LABEL={auto:'Otomatis',light:'Terang',dark:'Gelap'};"
@@ -1174,6 +1175,15 @@ def format_ukuran(n: int | None) -> str:
             return f"{nilai:.1f} {satuan}" if satuan != "B" else f"{int(nilai)} B"
         nilai /= 1024
     return "?"
+
+
+def format_waktu_selesai(ts: float) -> str:
+    """Epoch detik → '2026-11-29 12:04' (Asia/Jakarta, pola fmtDate
+    acuan); '' bila cap waktunya kosong."""
+    if not ts:
+        return ""
+    dt = datetime.fromtimestamp(ts, ZoneInfo("Asia/Jakarta"))
+    return dt.strftime("%Y-%m-%d %H:%M")
 
 
 _BULAN = (
@@ -1364,15 +1374,19 @@ def kartu_job(daftar_job: list) -> tuple[str, bool]:
                 "<span class='more-wrap'>"
                 "<button class='item-menu-btn' type='button' "
                 "aria-label='Menu item' aria-haspopup='true' "
-                f"aria-expanded='false'>{_SVG_MORE}</button>"
+                f"aria-expanded='false'>{_SVG_MENU_BARIS}</button>"
                 "<span class='more-menu hidden'>"
                 f"<a href='{html.escape(j.tautan_drive)}' "
                 f"target='_blank'>{label_tautan}</a>"
                 "</span></span>"
             )
         if j.status == "selesai":
-            # Pola meta acuan untuk item selesai: ukuran akhir saja.
+            # Pola meta acuan untuk item selesai: ukuran akhir + tanggal
+            # selesai ("344.7 KB · 2026-11-29 12:04").
             detail = format_ukuran(j.total or j.terunggah or j.terunduh)
+            waktu = format_waktu_selesai(j.selesai_pada or j.dibuat)
+            if waktu:
+                detail += f" · {waktu}"
         else:
             detail = (
                 f"terunduh {format_ukuran(j.terunduh)} · "

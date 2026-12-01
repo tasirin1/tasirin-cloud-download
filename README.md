@@ -78,9 +78,9 @@ FastAPI.
 - **Tema mengikuti mekanisme remote web**: atribut `data-theme` di
   `<html>`, diatur tombol **Tema** (Otomatis / Terang / Gelap) di menu
   titik-tiga topbar, tersimpan di localStorage. Rupa bawaan adalah
-  **terang** biru-putih seperti acuan — halaman TIDAK lagi mengikuti
-  mode gelap HP secara otomatis; gelap hanya tampil bila dipilih
-  (atau mode Otomatis + sistem gelap).
+  **gelap** (seperti tampilan remote web acuan yang dipakai pemilik);
+  terang hanya tampil bila dipilih (atau mode Otomatis + sistem
+  terang).
 
 ## Environment variable
 

@@ -2,6 +2,22 @@
 
 Semua perubahan penting proyek ini dicatat di berkas ini.
 
+## [0.10.2] - 2026-12-01
+
+### Diubah
+
+- **Tema bawaan kini GELAP** — screenshot acuan pengguna menunjukkan
+  remote web Download Manager miliknya tampil gelap; bawaan terang
+  sejak v0.8.0 membuat Cloud Download terasa "nggak sebagus" acuan.
+  Pilihan Tema (Otomatis/Terang/Gelap) tidak berubah; yang berubah
+  hanya keadaan tanpa pilihan tersimpan: kini Gelap.
+- **Meta item selesai kini memuat tanggal selesai** pola acuan
+  ("344.7 KB · 2026-11-29 12:04", Asia/Jakarta) — cap waktu selesai
+  dicatat di job (`selesai_pada`) pada ketiga jalur (unduh, ekstrak,
+  video).
+- Tombol menu kartu job memakai ikon titik-tiga mendatar acuan
+  (sebelumnya vertikal).
+
 ## [0.10.1] - 2026-12-01
 
 ### Diubah

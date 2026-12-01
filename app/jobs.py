@@ -59,6 +59,7 @@ class Job:
     error: str = ""
     tautan_drive: str = ""
     dibuat: float = field(default_factory=time.time)
+    selesai_pada: float = 0.0  # epoch saat status jadi selesai
     _sampel: list = field(default_factory=list, repr=False)
 
     @property
@@ -492,6 +493,7 @@ async def _proses_ekstrak(job: Job):
         )
 
     job.status = "selesai"
+    job.selesai_pada = time.time()
     job.kecepatan = 0.0
     job.tautan_drive = (
         f"https://drive.google.com/drive/folders/{folder_hasil}"
@@ -614,6 +616,7 @@ async def _proses_video(job: Job):
         shutil.rmtree(dir_sementara, ignore_errors=True)
 
     job.status = "selesai"
+    job.selesai_pada = time.time()
     job.kecepatan = 0.0
     if hasil_drive and hasil_drive.get("id"):
         job.tautan_drive = (
@@ -718,6 +721,7 @@ async def _proses(job: Job):
             buffer.clear()
 
     job.status = "selesai"
+    job.selesai_pada = time.time()
     job.kecepatan = 0.0
     if hasil and hasil.get("id"):
         job.tautan_drive = (
