@@ -2,6 +2,11 @@
 
 Semua perubahan penting proyek ini dicatat di berkas ini.
 
+## [0.12.29] - 2026-12-01
+
+### Diperbaiki
+- Cookie sesi kini dipasang dengan atribut Secure, jadi tidak pernah terkirim lewat HTTP biasa (issue #25).
+
 ## [0.12.28] - 2026-12-01
 
 ### Diperbaiki

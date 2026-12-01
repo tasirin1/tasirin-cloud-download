@@ -1728,7 +1728,7 @@ async def proses_login(request: Request, password: str = Form(...)):
         resp = RedirectResponse("/", status_code=303)
         resp.set_cookie(
             "sesi", _buat_token_sesi(), httponly=True, samesite="lax",
-            max_age=30 * 24 * 3600,
+            secure=True, max_age=30 * 24 * 3600,
         )
         return resp
     _catat_login_gagal(ip)
