@@ -21,6 +21,10 @@ AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 # pemilik, bukan cuma file/folder yang dibuat aplikasi (drive.file).
 SCOPE = "https://www.googleapis.com/auth/drive"
 
+# Tautan web berkas/folder (pola URL Google Drive).
+TAUTAN_FOLDER = "https://drive.google.com/drive/folders/{}"
+TAUTAN_BERKAS = "https://drive.google.com/file/d/{}/view"
+
 # Potongan unggahan wajib kelipatan 256 KB (aturan Drive API).
 UKURAN_POTONGAN = 4 * 1024 * 1024  # 4 MB — kelipatan 256 KB, buffer tetap kecil
 

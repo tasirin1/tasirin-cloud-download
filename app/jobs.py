@@ -17,11 +17,29 @@ from urllib.parse import unquote, unquote_to_bytes, urljoin, urlparse
 
 import httpx
 
-from . import drive, ekstrak, penyimpanan, video
+from . import ekstrak, penyimpanan, video
+
+# Permukaan API penyedia aktif (Google/OneDrive) lewat proksi
+# multi-drive: fungsi yang dipanggil di bawah mengikuti
+# penyimpanan tujuan job yang sedang diproses.
+simpanan = penyimpanan.klien
+
+
+def _tautan_berkas(hasil: dict | None) -> str:
+    """Tautan web berkas hasil unggahan: webViewLink dari penyedia
+    menang; tanpa itu pola tautan penyedia dari ID; penyedia tanpa
+    pola (OneDrive) → kosong (kartu job tak menampilkan tautan)."""
+    if not hasil:
+        return ""
+    if hasil.get("webViewLink"):
+        return str(hasil["webViewLink"])
+    if hasil.get("id") and simpanan.TAUTAN_BERKAS:
+        return simpanan.TAUTAN_BERKAS.format(hasil["id"])
+    return ""
 
 USER_AGENT = (
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
-    "(KHTML, like Gecko) Chrome/126.0 Safari/537.36 TasirinCloudDownload/0.13.0"
+    "(KHTML, like Gecko) Chrome/126.0 Safari/537.36 TasirinCloudDownload/0.14.0"
 )
 
 MAKS_PARALEL = 2
@@ -350,7 +368,7 @@ async def _proses_ekstrak(job: Job):
 
     Folder sementara khusus job selalu dihapus di akhir.
     """
-    if not drive.terhubung():
+    if not simpanan.terhubung():
         raise RuntimeError(
             "Google Drive belum terhubung — isi GOOGLE_CLIENT_ID, "
             "GOOGLE_CLIENT_SECRET, dan GOOGLE_REFRESH_TOKEN di environment "
@@ -362,7 +380,7 @@ async def _proses_ekstrak(job: Job):
     async with httpx.AsyncClient(
         timeout=timeout, follow_redirects=True, headers={"User-Agent": USER_AGENT}
     ) as client:
-        access_token = await drive.ambil_access_token(client)
+        access_token = await simpanan.ambil_access_token(client)
 
         # Token awal ini hanya untuk unduh arsip sumber (auth diperiksa
         # di awal aliran). Semua operasi Drive SESUDAHNYA mengambil
@@ -371,7 +389,7 @@ async def _proses_ekstrak(job: Job):
         # ekstrak yang bisa berjalan berjam-jam (issue #1).
 
         # Metadata arsip (dari API) untuk ukuran total tahap unduh.
-        info = await drive.ambil_info_berkas(job.arsip_id)
+        info = await simpanan.ambil_info_berkas(job.arsip_id)
         ukuran = info.get("size")
         job.total = int(ukuran) if ukuran and ukuran.isdigit() else None
 
@@ -399,7 +417,7 @@ async def _proses_ekstrak(job: Job):
         staging_penuh_dicatat = False
         try:
             path_arsip = os.path.join(dir_sementara, "arsip.bin")
-            job.terunduh = await drive.unduh_berkas(
+            job.terunduh = await simpanan.unduh_berkas(
                 client, access_token, job.arsip_id, path_arsip
             )
             if job.terunduh > ekstrak.MAKS_TOTAL:
@@ -422,8 +440,8 @@ async def _proses_ekstrak(job: Job):
                     return cache_subfolder[rel_dir]
                 induk_rel, _, nama = rel_dir.rpartition("/")
                 induk_id = await pastikan_subfolder(induk_rel)
-                baru = await drive.buat_folder(
-                    client, await drive.ambil_access_token(client),
+                baru = await simpanan.buat_folder(
+                    client, await simpanan.ambil_access_token(client),
                     nama, induk_id,
                 )
                 cache_subfolder[rel_dir] = baru
@@ -439,18 +457,18 @@ async def _proses_ekstrak(job: Job):
                 lokalnya dan hitung ke `berhasil`."""
                 nonlocal folder_hasil, berhasil
                 if folder_hasil is None:
-                    folder_hasil = await drive.buat_folder(
-                        client, await drive.ambil_access_token(client),
+                    folder_hasil = await simpanan.buat_folder(
+                        client, await simpanan.ambil_access_token(client),
                         nama_folder, job.folder_induk,
                     )
-                    drive.batalkan_cache_folder()
+                    simpanan.batalkan_cache_folder()
                     cache_subfolder[""] = folder_hasil
                 rel_dir, _, nama_berkas = rel.rpartition("/")
                 tujuan_id = await pastikan_subfolder(rel_dir)
                 try:
-                    await drive.unggah_berkas_lokal(
+                    await simpanan.unggah_berkas_lokal(
                         client,
-                        await drive.ambil_access_token(client),
+                        await simpanan.ambil_access_token(client),
                         path_lokal,
                         nama_berkas,
                         tujuan_id,
@@ -643,7 +661,8 @@ async def _proses_ekstrak(job: Job):
     job.selesai_pada = time.time()
     job.kecepatan = 0.0
     job.tautan_drive = (
-        f"https://drive.google.com/drive/folders/{folder_hasil}"
+        simpanan.TAUTAN_FOLDER.format(folder_hasil)
+        if simpanan.TAUTAN_FOLDER else ""
     )
     if lapis_isi > 1:
         ringkas = (
@@ -702,7 +721,7 @@ async def _proses_video(job: Job):
     Kegagalan yt-dlp diteruskan apa adanya (pesan asli, sudah
     diringkas modul video) sebagai error job.
     """
-    if not drive.terhubung():
+    if not simpanan.terhubung():
         raise RuntimeError(
             "Google Drive belum terhubung — isi GOOGLE_CLIENT_ID, "
             "GOOGLE_CLIENT_SECRET, dan GOOGLE_REFRESH_TOKEN di environment "
@@ -767,13 +786,13 @@ async def _proses_video(job: Job):
             timeout=timeout, follow_redirects=True,
             headers={"User-Agent": USER_AGENT},
         ) as client:
-            access_token = await drive.ambil_access_token(client)
+            access_token = await simpanan.ambil_access_token(client)
 
             def progres(n: int):
                 job.terunggah += n
                 job.catat_kecepatan()
 
-            hasil_drive = await drive.unggah_berkas_lokal(
+            hasil_drive = await simpanan.unggah_berkas_lokal(
                 client,
                 access_token,
                 hasil["path"],
@@ -787,10 +806,8 @@ async def _proses_video(job: Job):
     job.status = "selesai"
     job.selesai_pada = time.time()
     job.kecepatan = 0.0
-    if hasil_drive and hasil_drive.get("id"):
-        job.tautan_drive = (
-            f"https://drive.google.com/file/d/{hasil_drive['id']}/view"
-        )
+    if hasil_drive:
+        job.tautan_drive = _tautan_berkas(hasil_drive)
     ringkas = (
         f"Video {ekst.upper() if ekst else ''} "
         f"({format_ukuran(hasil['ukuran'])})"
@@ -841,7 +858,7 @@ async def _url_aman(url: str) -> bool:
 async def _proses(job: Job):
     """Satu job: unduh streaming → buffer potongan → unggah resumable."""
     # Pasang kredensial penyimpanan tujuan job ini ke konteks drive
-    # (multi-drive): semua panggilan drive.* di bawah memakai akun
+    # (multi-drive): semua panggilan simpanan.* di bawah memakai akun
     # yang dipilih pemilik saat membuat job.
     penyimpanan.pasang(job.penyimpanan_id)
     if job.jenis == "ekstrak":
@@ -850,7 +867,7 @@ async def _proses(job: Job):
     if job.jenis == "video":
         await _proses_video(job)
         return
-    if not drive.terhubung():
+    if not simpanan.terhubung():
         raise RuntimeError(
             "Google Drive belum terhubung — isi GOOGLE_CLIENT_ID, "
             "GOOGLE_CLIENT_SECRET, dan GOOGLE_REFRESH_TOKEN di environment "
@@ -862,7 +879,7 @@ async def _proses(job: Job):
     async with httpx.AsyncClient(
         timeout=timeout, follow_redirects=False, headers={"User-Agent": USER_AGENT}
     ) as client:
-        access_token = await drive.ambil_access_token(client)
+        access_token = await simpanan.ambil_access_token(client)
 
         # Penjaga SSRF (issue #2): periksa URL awal dan SETIAP lompatan
         # redirect — host tidak boleh menunjuk alamat internal/privat.
@@ -918,7 +935,7 @@ async def _proses(job: Job):
             # Protokol resumable mengizinkan total diumumkan sekali
             # di potongan terakhir dari byte aktual yang terhitung.
             # job.total tetap diisi untuk tampilan progres saja.
-            sesi = await drive.mulai_sesi_unggah(
+            sesi = await simpanan.mulai_sesi_unggah(
                 client,
                 access_token,
                 job.nama_file,
@@ -938,7 +955,7 @@ async def _proses(job: Job):
                 nonlocal posisi, hasil, access_token
                 total_akhir = job.terunduh if terakhir else None
                 try:
-                    jawab = await drive.kirim_potongan(
+                    jawab = await simpanan.kirim_potongan(
                         client, sesi, data, posisi, total_akhir
                     )
                 except httpx.HTTPStatusError as e:
@@ -946,8 +963,8 @@ async def _proses(job: Job):
                         raise
                     # Access token kedaluwarsa di tengah unggahan panjang:
                     # segarkan sekali lalu ulangi potongan yang sama.
-                    access_token = await drive.ambil_access_token(client)
-                    jawab = await drive.kirim_potongan(
+                    access_token = await simpanan.ambil_access_token(client)
+                    jawab = await simpanan.kirim_potongan(
                         client, sesi, data, posisi, total_akhir
                     )
                 if jawab.get("_308"):
@@ -990,9 +1007,9 @@ async def _proses(job: Job):
                 # berikut. Dari buffer hanya dibuang byte yang Drive
                 # konfirmasi tersimpan (issue #15).
                 macet = 0
-                while len(buffer) >= drive.UKURAN_POTONGAN:
+                while len(buffer) >= simpanan.UKURAN_POTONGAN:
                     terkirim = await kirim(
-                        bytes(buffer[: drive.UKURAN_POTONGAN]), False
+                        bytes(buffer[: simpanan.UKURAN_POTONGAN]), False
                     )
                     if terkirim <= 0:
                         macet += 1
@@ -1020,10 +1037,8 @@ async def _proses(job: Job):
     job.status = "selesai"
     job.selesai_pada = time.time()
     job.kecepatan = 0.0
-    if hasil and hasil.get("id"):
-        job.tautan_drive = (
-            f"https://drive.google.com/file/d/{hasil['id']}/view"
-        )
+    if hasil:
+        job.tautan_drive = _tautan_berkas(hasil)
 
 
 async def _pekerja():

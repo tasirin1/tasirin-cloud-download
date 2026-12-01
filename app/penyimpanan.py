@@ -20,6 +20,7 @@ konteks drive (contextvar per tugas asyncio). Operasi berkasnya
 sendiri tetap di modul per jenis (drive untuk gdrive).
 """
 
+import contextvars
 import json
 import os
 import re
@@ -47,12 +48,32 @@ def _entri_lama() -> dict | None:
     }
 
 
+def _entri_onedrive_lama() -> dict | None:
+    """Penyimpanan bawaan OneDrive dari env ONEDRIVE_* (bila lengkap)."""
+    cid = os.environ.get("ONEDRIVE_CLIENT_ID", "").strip()
+    secret = os.environ.get("ONEDRIVE_CLIENT_SECRET", "").strip()
+    token = os.environ.get("ONEDRIVE_REFRESH_TOKEN", "").strip()
+    if not (cid and secret and token):
+        return None
+    return {
+        "id": "onedrive-utama",
+        "jenis": "onedrive",
+        "label": "OneDrive (utama)",
+        "client_id": cid,
+        "client_secret": secret,
+        "refresh_token": token,
+    }
+
+
 def _semua_entri() -> list[dict]:
     """Semua entri penyimpanan valid: bawaan lama + PENYIMPANAN_JSON."""
     hasil: list[dict] = []
     lama = _entri_lama()
     if lama:
         hasil.append(lama)
+    od = _entri_onedrive_lama()
+    if od:
+        hasil.append(od)
     mentah = os.environ.get("PENYIMPANAN_JSON", "").strip()
     if mentah:
         try:
@@ -69,7 +90,7 @@ def _semua_entri() -> list[dict]:
                 if (
                     not _POLA_ID_PENYIMPANAN.fullmatch(pid)
                     or pid in terlihat
-                    or jenis != "gdrive"
+                    or jenis not in ("gdrive", "onedrive")
                 ):
                     continue
                 terlihat.add(pid)
@@ -118,16 +139,54 @@ def sah(id_penyimpanan: str) -> bool:
     return any(e["id"] == id_penyimpanan for e in _semua_entri())
 
 
+# Jenis penyimpanan yang sedang terpasang di tugas ini — dibaca
+# proksi klien untuk memilih modul penyedia.
+_JENIS_AKTIF: "contextvars.ContextVar[str]" = contextvars.ContextVar(
+    "jenis_penyimpanan_aktif", default="gdrive"
+)
+
+
+def jenis_aktif() -> str:
+    return _JENIS_AKTIF.get()
+
+
 def pasang(id_penyimpanan: str) -> None:
-    """Pasang kredensial penyimpanan terpilih ke konteks drive untuk
-    sisa tugas asyncio ini. ID kosong/tidak dikenal → konteks env
-    bawaan (perilaku lama persis)."""
+    """Pasang kredensial penyimpanan terpilih ke konteks penyedia
+    untuk sisa tugas asyncio ini. ID kosong/tidak dikenal → konteks
+    env bawaan Google (perilaku lama persis)."""
+    from . import onedrive
+
     for e in _semua_entri():
         if e["id"] == id_penyimpanan:
-            drive.pasang_akun({
+            kred = {
                 "client_id": e["client_id"],
                 "client_secret": e["client_secret"],
                 "refresh_token": e["refresh_token"],
-            })
+            }
+            _JENIS_AKTIF.set(e["jenis"])
+            if e["jenis"] == "onedrive":
+                onedrive.pasang_akun(kred)
+                drive.pasang_akun(None)
+            else:
+                drive.pasang_akun(kred)
+                onedrive.pasang_akun(None)
             return
+    _JENIS_AKTIF.set("gdrive")
     drive.pasang_akun(None)
+    onedrive.pasang_akun(None)
+
+
+class _ProksiKlien:
+    """Proksi permukaan API penyedia: atribut diteruskan ke modul
+    drive (Google) atau onedrive sesuai jenis yang sedang terpasang.
+    Pemanggil memakai `penyimpanan.klien.<fungsi>` tanpa perlu tahu
+    penyedia di balik penyimpanan aktif."""
+
+    def __getattr__(self, nama):
+        from . import onedrive
+
+        modul = onedrive if jenis_aktif() == "onedrive" else drive
+        return getattr(modul, nama)
+
+
+klien = _ProksiKlien()

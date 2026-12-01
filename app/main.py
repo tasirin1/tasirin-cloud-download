@@ -37,7 +37,12 @@ from fastapi.responses import (
     StreamingResponse,
 )
 
-from . import drive, ekstrak, jobs, penyimpanan
+from . import drive, ekstrak, jobs, onedrive, penyimpanan
+
+# Permukaan API penyedia aktif (Google/OneDrive) lewat proksi
+# multi-drive — panggilan berkas umum lewat sini; yang khusus
+# Google (OAuth hubungkan) tetap lewat modul drive langsung.
+simpanan = penyimpanan.klien
 
 APP_PASSWORD = os.environ.get("APP_PASSWORD", "")
 PUBLIC_BASE_URL = os.environ.get("PUBLIC_BASE_URL", "").rstrip("/")
@@ -1233,7 +1238,7 @@ def _kepala() -> str:
     """Topbar lengket (pola .topbar/.brand acuan): merek di kiri + chip
     status Drive (.srv-chip terhubung / .ro-chip belum). Menu titik-tiga
     kini di baris sendiri di bawah topbar (lihat _menu_html)."""
-    if drive.terhubung():
+    if simpanan.terhubung():
         chip = (
             "<span class='srv-chip'><i></i>"
             "<span>Drive terhubung</span></span>"
@@ -1884,6 +1889,129 @@ async def auth_callback(request: Request, code: str = "", error: str = "",
     )
 
 
+def _redirect_uri_ms() -> str:
+    return f"{PUBLIC_BASE_URL}/auth/callback-ms"
+
+
+_STATE_OAUTH_MS: dict = {"nilai": "", "waktu": 0.0, "label": ""}
+
+
+@app.get("/auth/start-ms")
+async def auth_start_ms(request: Request, label: str = ""):
+    """Mulai hubungkan akun OneDrive (pola /auth/start Google):
+    state acak sekali pakai + label akun untuk entri PENYIMPANAN_JSON."""
+    if not sudah_login(request):
+        return RedirectResponse("/login", status_code=303)
+    if not onedrive.bisa_hubungkan():
+        return halaman(
+            "Belum bisa menghubungkan",
+            "<div class='kartu bahaya'><p>ONEDRIVE_CLIENT_ID / "
+            "ONEDRIVE_CLIENT_SECRET belum diisi di environment Koyeb "
+            "(daftar dulu aplikasi di Azure — panduan di README).</p>"
+            "<p><a href='/penyimpanan'>Kembali</a></p></div>",
+        )
+    if not PUBLIC_BASE_URL:
+        return halaman(
+            "PUBLIC_BASE_URL belum diisi",
+            "<div class='kartu bahaya'><p>Isi dulu env PUBLIC_BASE_URL "
+            "dengan alamat publik aplikasi ini, lalu restart dan coba "
+            "lagi.</p><p><a href='/penyimpanan'>Kembali</a></p></div>",
+        )
+    state = secrets.token_urlsafe(24)
+    _STATE_OAUTH_MS["nilai"] = state
+    _STATE_OAUTH_MS["waktu"] = time.time()
+    _STATE_OAUTH_MS["label"] = label.strip()[:60]
+    return RedirectResponse(
+        onedrive.url_konsen(_redirect_uri_ms(), state), status_code=303
+    )
+
+
+@app.get("/auth/callback-ms", response_class=HTMLResponse)
+async def auth_callback_ms(request: Request, code: str = "",
+                           error: str = "", state: str = ""):
+    if not sudah_login(request):
+        return RedirectResponse("/login", status_code=303)
+    state_simpan = _STATE_OAUTH_MS["nilai"]
+    state_cocok = (
+        bool(state_simpan)
+        and hmac.compare_digest(state, state_simpan)
+        and time.time() - _STATE_OAUTH_MS["waktu"] < UMUR_STATE_OAUTH
+    )
+    _STATE_OAUTH_MS["nilai"] = ""
+    label_baru = _STATE_OAUTH_MS.get("label", "")
+    _STATE_OAUTH_MS["label"] = ""
+    if not state_cocok:
+        return halaman(
+            "Hubungkan OneDrive gagal",
+            "<div class='kartu bahaya'><p>Sesi persetujuan tidak cocok "
+            "atau sudah kedaluwarsa. Mulai lagi dari halaman "
+            "Penyimpanan.</p>"
+            "<p><a href='/penyimpanan'>Kembali</a></p></div>",
+        )
+    if error:
+        return halaman(
+            "Hubungkan OneDrive gagal",
+            f"<div class='kartu bahaya'><p>Microsoft menjawab error: "
+            f"<code>{html.escape(error)}</code></p>"
+            "<p><a href='/penyimpanan'>Kembali</a></p></div>",
+        )
+    try:
+        token = await onedrive.tukar_code(code, _redirect_uri_ms())
+    except Exception as e:
+        return halaman(
+            "Hubungkan OneDrive gagal",
+            f"<div class='kartu bahaya'><p>Gagal menukar kode: "
+            f"{html.escape(str(e))}</p>"
+            "<p><a href='/penyimpanan'>Kembali</a></p></div>",
+        )
+    refresh = token.get("refresh_token", "")
+    if not refresh:
+        return halaman(
+            "Refresh token tidak diterbitkan",
+            "<div class='kartu bahaya'><p>Microsoft tidak memberikan "
+            "refresh token kali ini. Ulangi dari halaman Penyimpanan "
+            "dan pastikan menyetujui semua izin yang diminta.</p>"
+            "<p><a href='/penyimpanan'>Kembali</a></p></div>",
+        )
+    if label_baru:
+        slug = re.sub(r"[^a-z0-9]+", "-", label_baru.lower()).strip("-")
+        id_baru = f"onedrive-{slug or 'akun'}"
+        akhiran = 2
+        dasar = id_baru
+        while penyimpanan.sah(id_baru):
+            id_baru = f"{dasar}-{akhiran}"
+            akhiran += 1
+        entri = {
+            "id": id_baru,
+            "jenis": "onedrive",
+            "label": label_baru,
+            "client_id": onedrive.client_id(),
+            "client_secret": onedrive.client_secret(),
+            "refresh_token": refresh,
+        }
+        return halaman(
+            "Akun OneDrive terhubung",
+            "<div class='kartu'><h2>Hampir selesai</h2>"
+            "<p>Tambahkan entri JSON di bawah ini ke dalam daftar di "
+            "environment variable <code>PENYIMPANAN_JSON</code> di "
+            "Koyeb, lalu restart aplikasi. Entri ini hanya "
+            "ditampilkan SATU KALI dan tidak disimpan di server.</p>"
+            f"<p><code>{html.escape(json.dumps(entri))}</code></p>"
+            "<p><a href='/penyimpanan'>Kembali ke Penyimpanan</a></p>"
+            "</div>",
+        )
+    return halaman(
+        "OneDrive terhubung",
+        "<div class='kartu'><h2>Hampir selesai</h2>"
+        "<p>Salin refresh token di bawah ini ke environment variable "
+        "<code>ONEDRIVE_REFRESH_TOKEN</code> di Koyeb, lalu restart "
+        "aplikasi. Token ini hanya ditampilkan SATU KALI di sini dan "
+        "tidak disimpan di server.</p>"
+        f"<p><code>{html.escape(refresh)}</code></p>"
+        "<p><a href='/penyimpanan'>Kembali ke Penyimpanan</a></p></div>",
+    )
+
+
 @app.get("/penyimpanan", response_class=HTMLResponse)
 async def halaman_penyimpanan(request: Request):
     """Halaman Penyimpanan (multi-drive): daftar akun penyimpanan
@@ -1929,6 +2057,30 @@ async def halaman_penyimpanan(request: Request):
         "<button type='submit' class='btn-main'>Hubungkan akun "
         "Google</button></div></form></div>"
     )
+    if onedrive.bisa_hubungkan():
+        bagian.append(
+            "<div class='kartu'><h2>Hubungkan akun OneDrive</h2>"
+            "<p>Akun Microsoft pribadi maupun kantor/sekolah. "
+            "Sesudah menyetujui di Microsoft, kamu akan diberi entri "
+            "JSON untuk ditempel ke env <code>PENYIMPANAN_JSON</code> "
+            "di Koyeb, lalu restart.</p>"
+            "<form method='get' action='/auth/start-ms'>"
+            "<input type='text' name='label' required maxlength='60' "
+            "aria-label='Nama akun' "
+            "placeholder='Nama akun (mis. OneDrive Pribadi)'>"
+            "<div class='form-row'>"
+            "<button type='submit' class='btn-main'>Hubungkan akun "
+            "OneDrive</button></div></form></div>"
+        )
+    else:
+        bagian.append(
+            "<div class='kartu'><h2>Hubungkan akun OneDrive</h2>"
+            "<p>Isi dulu <code>ONEDRIVE_CLIENT_ID</code> dan "
+            "<code>ONEDRIVE_CLIENT_SECRET</code> di environment "
+            "Koyeb (daftar aplikasi gratis di Azure — panduan di "
+            "README), lalu restart; formulir hubungkan muncul di "
+            "sini.</p></div>"
+        )
     return halaman(
         "Penyimpanan — Tasirin Cloud Download",
         "".join(bagian), navigasi="",
@@ -1975,7 +2127,7 @@ async def tambah_job(
         penyimpanan.pasang(sid)
         folder_id = folder_id.strip()
         folder_nama = ""
-        if folder_id and not drive.id_valid(folder_id):
+        if folder_id and not simpanan.id_valid(folder_id):
             # ID folder tak berpola ID Drive = karangan/salah ketik
             # (issue #32): jangan diteruskan ke job, pakai root saja —
             # dulu job antre normal lalu gagal misterius saat unggah.
@@ -1988,7 +2140,7 @@ async def tambah_job(
             # memverifikasi, ID diteruskan apa adanya seperti dulu.
             try:
                 ketemu = False
-                for f in await drive.daftar_folder():
+                for f in await simpanan.daftar_folder():
                     if f["id"] == folder_id:
                         folder_nama = f["name"]
                         ketemu = True
@@ -2015,7 +2167,7 @@ async def api_folder(request: Request, s: str = ""):
     )
     penyimpanan.pasang(sid)
     try:
-        data = await drive.daftar_folder()
+        data = await simpanan.daftar_folder()
     except Exception:
         data = []
     return JSONResponse(
@@ -2238,16 +2390,16 @@ async def beranda(request: Request):
     # Status Google Drive + daftar folder untuk dropdown tujuan.
     folder_tersedia: list[dict] = []
     folder_gagal = False
-    if drive.terhubung():
+    if simpanan.terhubung():
         try:
-            folder_tersedia = await drive.daftar_folder()
+            folder_tersedia = await simpanan.daftar_folder()
         except Exception:
             folder_gagal = True
     else:
         bagian.append(kartu_drive_belum_terhubung())
 
     # Opsi dropdown folder tujuan (di dalam sheet tambah unduhan)
-    bawaan = drive.folder_id()  # env DRIVE_FOLDER_ID = pilihan awal
+    bawaan = simpanan.folder_id()  # env DRIVE_FOLDER_ID = pilihan awal
     opsi = [
         f"<option value=''{'' if bawaan else ' selected'}>"
         "Root My Drive</option>"
@@ -2263,7 +2415,7 @@ async def beranda(request: Request):
             "<p class='kecil'>Daftar folder gagal dimuat — sementara "
             "hanya Root My Drive yang bisa dipilih.</p>"
         )
-    elif not drive.terhubung():
+    elif not simpanan.terhubung():
         catatan_folder = (
             "<p class='kecil'>Daftar folder belum bisa dimuat karena "
             "Google Drive belum terhubung.</p>"
@@ -2446,7 +2598,7 @@ def _lembar_pilih_folder(daftar: list[dict]) -> str:
     """Sheet pilih folder tujuan untuk aksi Salin/Pindah — dipakai
     sheet aksi per baris maupun bilah batch (pola .sheet acuan).
     Pilihan: tombol Root My Drive + semua folder Drive (datar, dari
-    drive.daftar_folder — tanpa pohon). Ketukan mengirim POST
+    simpanan.daftar_folder — tanpa pohon). Ketukan mengirim POST
     /files/aksi lewat JS (_skrip_fs2) dengan aksi + ids yang berlaku.
     """
     tombol = [
@@ -2635,7 +2787,7 @@ async def file_manager(
             f"<div class='kartu info'>{html.escape(pesan)}</div>"
         )
 
-    if not drive.terhubung():
+    if not simpanan.terhubung():
         bagian.append(kartu_drive_belum_terhubung())
         return halaman(
             "File Manager — Tasirin Cloud Download",
@@ -2643,21 +2795,21 @@ async def file_manager(
         )
 
     folder_id = folder.strip()
-    if folder_id and not drive.id_valid(folder_id):
+    if folder_id and not simpanan.id_valid(folder_id):
         folder_id = ""
 
     # Validasi folder tujuan ke API + bangun rantai breadcrumb ke root.
     rantai: list[tuple[str, str]] = []  # dari root menuju folder ini
     if folder_id:
         try:
-            info = await drive.ambil_info_folder_cache(folder_id)
-            if info.get("mimeType") != drive.MIME_FOLDER:
+            info = await simpanan.ambil_info_folder_cache(folder_id)
+            if info.get("mimeType") != simpanan.MIME_FOLDER:
                 raise ValueError("bukan folder")
             rantai.append((info["id"], info.get("name", "")))
             induk = (info.get("parents") or [""])[0]
             jaga = 0
             while induk and jaga < 10:
-                info_induk = await drive.ambil_info_folder_cache(induk)
+                info_induk = await simpanan.ambil_info_folder_cache(induk)
                 rantai.append((info_induk["id"], info_induk.get("name", "")))
                 induk = (info_induk.get("parents") or [""])[0]
                 jaga += 1
@@ -2703,7 +2855,7 @@ async def file_manager(
         )
 
     try:
-        isi = await drive.daftar_isi_folder(folder_id)
+        isi = await simpanan.daftar_isi_folder(folder_id)
     except Exception as e:
         bagian.append(
             "<p><span class='gagal'>Isi folder gagal dimuat: "
@@ -2717,7 +2869,7 @@ async def file_manager(
     # Daftar semua folder untuk sheet pilih tujuan Salin/Pindah;
     # gagal memuatnya tidak menghalangi jelajah (sheet tinggal Root).
     try:
-        semua_folder = await drive.daftar_folder()
+        semua_folder = await simpanan.daftar_folder()
     except Exception:
         semua_folder = []
 
@@ -2774,6 +2926,8 @@ async def file_manager(
                 tautan_unduh = entri["webContentLink"] or (
                     "https://drive.google.com/uc?id="
                     f"{entri['id']}&export=download"
+                    if penyimpanan.jenis_aktif() == "gdrive"
+                    else entri["webViewLink"]
                 )
                 data_unduh = html.escape(tautan_unduh)
                 if str(entri.get("mimeType", "")).startswith("video/"):
@@ -2861,12 +3015,12 @@ async def files_ekstrak(
     def _ke_files(folder, pesan, _asli=_ke_files_global, _sid=sid):
         return _asli(folder, pesan, _sid)
     folder = folder.strip()
-    if not drive.terhubung():
+    if not simpanan.terhubung():
         return _ke_files(folder, "Google Drive belum terhubung.")
     try:
         # Validasi ID ke API: nama + folder induk diambil dari metadata
         # Drive, bukan dari masukan pengguna.
-        info = await drive.ambil_info_berkas(file_id)
+        info = await simpanan.ambil_info_berkas(file_id)
     except Exception:
         return _ke_files(folder, "Berkas tidak ditemukan di Drive.")
     nama = info.get("name", "")
@@ -2906,8 +3060,8 @@ async def files_hapus(
         return _asli(folder, pesan, _sid)
     folder = folder.strip()
     try:
-        info = await drive.ambil_info_berkas(file_id)
-        await drive.pindah_ke_sampah(info["id"])
+        info = await simpanan.ambil_info_berkas(file_id)
+        await simpanan.pindah_ke_sampah(info["id"])
         pesan = f"“{info.get('name', '')}” dipindahkan ke sampah Drive."
     except Exception as e:
         pesan = f"Gagal memindahkan ke sampah: {e}"
@@ -2928,7 +3082,7 @@ async def files_folder_baru(
     def _ke_files(folder, pesan, _asli=_ke_files_global, _sid=sid):
         return _asli(folder, pesan, _sid)
     induk = induk.strip()
-    if induk and not drive.id_valid(induk):
+    if induk and not simpanan.id_valid(induk):
         induk = ""
     # Nama disanitasi: tanpa garis miring, tidak kosong, tidak kepanjangan.
     nama_bersih = nama.strip()
@@ -2943,12 +3097,12 @@ async def files_folder_baru(
             "Nama folder tidak valid — pakai nama tanpa garis miring, "
             "maksimal 100 karakter.",
         )
-    if not drive.terhubung():
+    if not simpanan.terhubung():
         return _ke_files(induk, "Google Drive belum terhubung.")
     try:
         async with httpx.AsyncClient(timeout=30) as client:
-            token = await drive.ambil_access_token(client)
-            await drive.buat_folder(client, token, nama_bersih, induk)
+            token = await simpanan.ambil_access_token(client)
+            await simpanan.buat_folder(client, token, nama_bersih, induk)
         pesan = f"Folder “{nama_bersih}” dibuat."
     except Exception as e:
         pesan = f"Gagal membuat folder: {e}"
@@ -2976,7 +3130,7 @@ async def files_aksi(
 
     Melayani aksi per berkas (sheet baris, satu ID) dan batch
     multi-seleksi (banyak ID dipisah koma) sekaligus. Tiap ID dan ID
-    tujuan divalidasi drive.id_valid; ID tak valid dilewati. Kegagalan
+    tujuan divalidasi simpanan.id_valid; ID tak valid dilewati. Kegagalan
     satu item tidak menggagalkan item lain — hasil dihitung dan
     dilaporkan lewat pesan redirect.
     """
@@ -2989,31 +3143,31 @@ async def files_aksi(
     def _ke_files(folder, pesan, _asli=_ke_files_global, _sid=sid):
         return _asli(folder, pesan, _sid)
     induk = induk.strip()
-    if induk and not drive.id_valid(induk):
+    if induk and not simpanan.id_valid(induk):
         induk = ""
     tujuan = tujuan.strip()
-    if tujuan and not drive.id_valid(tujuan):
+    if tujuan and not simpanan.id_valid(tujuan):
         tujuan = ""
     daftar_id = list(
         dict.fromkeys(
             potong.strip()
             for potong in ids.split(",")
-            if drive.id_valid(potong.strip())
+            if simpanan.id_valid(potong.strip())
         )
     )
     if aksi not in ("salin", "pindah", "hapus") or not daftar_id:
         return _ke_files(
             induk, "Aksi tidak valid atau tidak ada berkas terpilih."
         )
-    if not drive.terhubung():
+    if not simpanan.terhubung():
         return _ke_files(induk, "Google Drive belum terhubung.")
     if aksi in ("salin", "pindah") and tujuan:
         # Tujuan wajib benar-benar folder (issue #33): dulu ID berkas
         # sebagai tujuan membuat semua item "gagal diproses" tanpa
         # alasan yang jelas.
         try:
-            info_tujuan = await drive.ambil_info_berkas(tujuan)
-            if info_tujuan.get("mimeType") != drive.MIME_FOLDER:
+            info_tujuan = await simpanan.ambil_info_berkas(tujuan)
+            if info_tujuan.get("mimeType") != simpanan.MIME_FOLDER:
                 raise ValueError("bukan folder")
         except Exception:
             return _ke_files(
@@ -3030,7 +3184,7 @@ async def files_aksi(
             while induk_t and jaga < 10:
                 rantai_tujuan.add(induk_t)
                 try:
-                    info_i = await drive.ambil_info_folder_cache(induk_t)
+                    info_i = await simpanan.ambil_info_folder_cache(induk_t)
                 except Exception:
                     break
                 induk_t = (info_i.get("parents") or [""])[0]
@@ -3051,13 +3205,13 @@ async def files_aksi(
         async with sema:
             try:
                 if aksi == "salin":
-                    await drive.salin_berkas(fid, tujuan)
+                    await simpanan.salin_berkas(fid, tujuan)
                 elif aksi == "pindah":
-                    await drive.pindah_berkas(fid, tujuan)
+                    await simpanan.pindah_berkas(fid, tujuan)
                 else:
-                    await drive.pindah_ke_sampah(fid)
+                    await simpanan.pindah_ke_sampah(fid)
                 return True
-            except drive.FolderTidakBisaDisalin:
+            except simpanan.FolderTidakBisaDisalin:
                 gagal_folder.append(fid)
                 return False
             except Exception:
@@ -3133,7 +3287,7 @@ async def galeri(
     penyimpanan.pasang(sid)
 
     bagian = [kartu_peringatan_sandi()]
-    if not drive.terhubung():
+    if not simpanan.terhubung():
         bagian.append(kartu_drive_belum_terhubung())
         return halaman(
             "Galeri — Tasirin Cloud Download",
@@ -3141,17 +3295,17 @@ async def galeri(
         )
 
     folder_id = folder.strip()
-    if folder_id and not drive.id_valid(folder_id):
+    if folder_id and not simpanan.id_valid(folder_id):
         folder_id = ""
     tonton_id = tonton.strip()
-    if tonton_id and not drive.id_valid(tonton_id):
+    if tonton_id and not simpanan.id_valid(tonton_id):
         tonton_id = ""
 
     # Pemutar di puncak halaman bila ada video yang dipilih.
     if tonton_id:
         info = None
         try:
-            info = await drive.ambil_info_berkas(tonton_id)
+            info = await simpanan.ambil_info_berkas(tonton_id)
         except Exception:
             info = None
         if info and str(info.get("mimeType", "")).startswith("video/"):
@@ -3188,7 +3342,7 @@ async def galeri(
         "Semua folder</option>"
     ]
     try:
-        for f in await drive.daftar_folder():
+        for f in await simpanan.daftar_folder():
             terpilih = " selected" if f["id"] == folder_id else ""
             opsi_folder.append(
                 f"<option value='{html.escape(f['id'])}'{terpilih}>"
@@ -3210,9 +3364,9 @@ async def galeri(
     )
 
     try:
-        video = await drive.daftar_video(
+        video = await simpanan.daftar_video(
             BATAS_VIDEO_GALERI,
-            folder_id if drive.id_valid(folder_id) else "",
+            folder_id if simpanan.id_valid(folder_id) else "",
         )
     except Exception as e:
         bagian.append(
@@ -3262,11 +3416,11 @@ async def galeri_putar(request: Request, file_id: str, s: str = ""):
     if not sudah_login(request):
         return RedirectResponse("/login", status_code=303)
     penyimpanan.pasang(_sid_dari(s))
-    if not drive.id_valid(file_id):
+    if not simpanan.id_valid(file_id):
         return JSONResponse(
             {"error": "ID berkas tidak valid."}, status_code=400
         )
-    if not drive.terhubung():
+    if not simpanan.terhubung():
         return JSONResponse(
             {"error": "Google Drive belum terhubung."}, status_code=503
         )
@@ -3274,7 +3428,7 @@ async def galeri_putar(request: Request, file_id: str, s: str = ""):
     # metadata Drive dulu — tanpa ini, berkas apa pun (termasuk HTML)
     # bisa di-stream lewat origin aplikasi.
     try:
-        info = await drive.ambil_info_berkas(file_id)
+        info = await simpanan.ambil_info_berkas(file_id)
     except Exception:
         return JSONResponse(
             {"error": "Berkas tidak ditemukan di Drive."},
@@ -3286,7 +3440,7 @@ async def galeri_putar(request: Request, file_id: str, s: str = ""):
         )
     range_header = request.headers.get("range", "")
     try:
-        aliran = await drive.buka_media(file_id, range_header)
+        aliran = await simpanan.buka_media(file_id, range_header)
     except Exception as e:
         return JSONResponse(
             {"error": f"Gagal membuka video dari Drive: {e}"},

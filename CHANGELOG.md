@@ -2,6 +2,10 @@
 
 Semua perubahan penting proyek ini dicatat di berkas ini.
 
+## [0.14.0] - 2026-12-01
+
+Multi-drive fase 2: OneDrive (Microsoft Graph) — modul onedrive permukaan sama dengan drive (jelajah FM, unggah sesi Graph potongan 5 MiB, mode spool untuk total tak diketahui, galeri, salin folder didukung), proksi penyimpanan.klien memilih penyedia aktif, auth /auth/start-ms + callback-ms (entri JSON PENYIMPANAN_JSON), env ONEDRIVE_* sebagai onedrive-utama
+
 ## [0.13.0] - 2026-12-01
 
 Multi-drive fase 1: banyak akun Google Drive — modul penyimpanan (PENYIMPANAN_JSON + akun bawaan env lama), pemilih penyimpanan di lembar tambah + File Manager + Galeri, halaman /penyimpanan, hubungkan akun Google lain lewat label (callback memberi entri JSON), konteks kredensial per akun di drive (contextvar + cache per akun), job menyimpan penyimpanan_id

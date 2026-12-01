@@ -95,6 +95,9 @@ FastAPI.
 | `GOOGLE_REFRESH_TOKEN` | Ya | Diperoleh dari tombol "Hubungkan Google Drive" di halaman utama (lihat langkah di bawah). |
 | `DRIVE_FOLDER_ID` | Tidak | ID folder Drive yang menjadi **pilihan awal** dropdown folder tujuan. Kosong = Root My Drive. Sesudah aplikasi jalan, folder bisa diganti per unduhan langsung dari dropdown di halaman. |
 | `PENYIMPANAN_JSON` | Tidak | Akun penyimpanan tambahan (multi-drive): daftar JSON `[{"id","jenis":"gdrive","label","client_id","client_secret","refresh_token"}]`. Cara mudah: buka halaman **Penyimpanan** di aplikasi, hubungkan akun Google lain, lalu tempel entri JSON yang diberikan ke variabel ini. Akun dari `GOOGLE_*` di atas tetap tampil sebagai penyimpanan bawaan. |
+| `ONEDRIVE_CLIENT_ID` | Untuk OneDrive | Client ID aplikasi Azure (lihat langkah OneDrive di bawah). |
+| `ONEDRIVE_CLIENT_SECRET` | Untuk OneDrive | Client secret pasangannya. |
+| `ONEDRIVE_REFRESH_TOKEN` | Tidak | Refresh token akun OneDrive bawaan (dari tombol hubungkan di halaman Penyimpanan tanpa label). |
 | `PORT` | Tidak | Port server; Koyeb mengisinya otomatis (bawaan 8000). |
 
 Tidak ada satu pun kredensial yang ditulis di repo — semuanya lewat
@@ -290,3 +293,21 @@ Buka `http://localhost:8000`, masuk dengan sandi `uji`.
 ## Lisensi
 
 Open source — silakan dipakai dan diubah.
+
+
+## Menghubungkan OneDrive
+
+1. Buka [Azure Portal](https://portal.azure.com) → **App registrations** →
+   **New registration**: nama bebas, tipe akun pilih **Personal Microsoft
+   accounts only** (atau "any" bila perlu akun kantor juga), platform
+   **Web**, Redirect URI isi
+   `https://<alamat-aplikasi-kamu>/auth/callback-ms`.
+2. Di halaman aplikasi, salin **Application (client) ID** ke env
+   `ONEDRIVE_CLIENT_ID`.
+3. **Certificates & secrets** → **New client secret** → salin nilainya ke
+   env `ONEDRIVE_CLIENT_SECRET`.
+4. **API permissions** → tambah **Microsoft Graph** → delegated:
+   `Files.ReadWrite.All` dan `offline_access`.
+5. Restart aplikasi, buka halaman **Penyimpanan**, isi nama akun di
+   kartu OneDrive, setujui di Microsoft, lalu tempel entri JSON yang
+   diberikan ke env `PENYIMPANAN_JSON` dan restart sekali lagi.
