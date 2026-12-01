@@ -21,7 +21,7 @@ from . import drive, ekstrak, video
 
 USER_AGENT = (
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
-    "(KHTML, like Gecko) Chrome/126.0 Safari/537.36 TasirinCloudDownload/0.12.16"
+    "(KHTML, like Gecko) Chrome/126.0 Safari/537.36 TasirinCloudDownload/0.12.17"
 )
 
 MAKS_PARALEL = 2
@@ -859,6 +859,14 @@ async def _proses(job: Job):
             # Potongan terakhir menandai total akhir → unggahan selesai.
             await kirim(bytes(buffer), True)
             buffer.clear()
+            if hasil is None:
+                # Drive menjawab 308 pada potongan terakhir: berkas
+                # BELUM final di Drive — jangan tandai selesai
+                # (issue #14).
+                raise RuntimeError(
+                    "Drive belum mengonfirmasi berkas final — "
+                    "unggahan belum tuntas, coba lagi."
+                )
 
     job.status = "selesai"
     job.selesai_pada = time.time()

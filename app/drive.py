@@ -426,7 +426,15 @@ async def unggah_berkas_lokal(
                 on_progres(len(data))
             if terakhir:
                 break
-    return hasil or {}
+    if hasil is None:
+        # Potongan terakhir dijawab 308 = Drive BELUM menerima semua
+        # byte; berkas belum ada di Drive. Dulu keadaan ini ditelan
+        # jadi {} dan job tetap ditandai selesai (issue #14).
+        raise RuntimeError(
+            "Drive belum mengonfirmasi berkas final — unggahan "
+            "belum tuntas, coba lagi."
+        )
+    return hasil
 
 
 async def pindah_ke_sampah(file_id: str) -> None:

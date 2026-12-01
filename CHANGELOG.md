@@ -2,6 +2,11 @@
 
 Semua perubahan penting proyek ini dicatat di berkas ini.
 
+## [0.12.17] - 2026-12-01
+
+### Diperbaiki
+- Job tidak lagi ditandai selesai padahal berkas belum final di Drive: bila potongan terakhir dijawab 308 (Drive belum menerima semua byte), unggahan kini menggagalkan job dengan pesan jujur — berlaku untuk unggah berkas lokal (ekstrak/video) dan pipa unduhan URL (issue #14).
+
 ## [0.12.16] - 2026-12-01
 
 ### Diperbaiki
