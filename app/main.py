@@ -2792,6 +2792,8 @@ async def files_aksi(
     daftar_id = daftar_id[:BATAS_BATCH_AKSI]
     sema = asyncio.Semaphore(PARALEL_BATCH_AKSI)
 
+    gagal_folder: list[str] = []
+
     async def satu(fid: str) -> bool:
         async with sema:
             try:
@@ -2802,6 +2804,9 @@ async def files_aksi(
                 else:
                     await drive.pindah_ke_sampah(fid)
                 return True
+            except drive.FolderTidakBisaDisalin:
+                gagal_folder.append(fid)
+                return False
             except Exception:
                 return False
 
@@ -2816,6 +2821,12 @@ async def files_aksi(
     pesan = f"{berhasil} item {label}."
     if gagal:
         pesan += f" {gagal} item gagal diproses."
+    if gagal_folder:
+        pesan += (
+            " Folder tidak bisa disalin — Google Drive tidak "
+            "mendukung menyalin folder; salin isi berkasnya satu "
+            "per satu."
+        )
     if terpotong:
         pesan += (
             f" Daftar dibatasi {BATAS_BATCH_AKSI} item pertama — "

@@ -549,17 +549,31 @@ async def pindah_ke_sampah(file_id: str) -> None:
     batalkan_cache_folder()
 
 
+class FolderTidakBisaDisalin(ValueError):
+    """Item yang mau disalin adalah folder — Drive API memang tidak
+    mendukung menyalin folder (dokumentasi resmi files.copy: 'Folders
+    cannot be copied'), jadi ini kegagalan pasti, bukan galat sesaat
+    (issue #36)."""
+
+
 async def salin_berkas(file_id: str, folder_tujuan: str = "") -> dict:
-    """Salin berkas/folder ke folder tujuan (POST files/{id}/copy).
+    """Salin berkas ke folder tujuan (POST files/{id}/copy).
 
     folder_tujuan kosong berarti salinan dibuat di root My Drive
     (parents tidak dikirim selain bila tujuan diisi). Mengembalikan
-    dict berkas hasil salinan dari Drive API.
+    dict berkas hasil salinan dari Drive API. Folder ditolak di muka
+    dengan FolderTidakBisaDisalin.
     """
     if not id_valid(file_id):
         raise ValueError("ID berkas tidak valid.")
     if folder_tujuan and not id_valid(folder_tujuan):
         raise ValueError("ID folder tujuan tidak valid.")
+    info = await ambil_info_berkas(file_id)
+    if info.get("mimeType") == MIME_FOLDER:
+        raise FolderTidakBisaDisalin(
+            "Folder tidak bisa disalin — Google Drive tidak mendukung "
+            "menyalin folder; salin isi berkasnya satu per satu."
+        )
     body: dict = {}
     if folder_tujuan:
         body["parents"] = [folder_tujuan.strip()]

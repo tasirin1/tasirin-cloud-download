@@ -2,6 +2,11 @@
 
 Semua perubahan penting proyek ini dicatat di berkas ini.
 
+## [0.12.40] - 2026-12-01
+
+### Diperbaiki
+- Salin folder kini ditolak di muka dengan alasan jelas ('Google Drive tidak mendukung menyalin folder'), bukan terhitung gagal generik — sesuai dokumentasi resmi Drive API bahwa folder tidak bisa disalin (issue #36).
+
 ## [0.12.39] - 2026-12-01
 
 ### Diperbaiki
