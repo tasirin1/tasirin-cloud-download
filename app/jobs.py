@@ -39,7 +39,7 @@ def _tautan_berkas(hasil: dict | None) -> str:
 
 USER_AGENT = (
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
-    "(KHTML, like Gecko) Chrome/126.0 Safari/537.36 TasirinCloudDownload/0.15.0"
+    "(KHTML, like Gecko) Chrome/126.0 Safari/537.36 TasirinCloudDownload/0.16.0"
 )
 
 MAKS_PARALEL = 2
@@ -52,6 +52,19 @@ BATAS_WAKTU_JOB = 3 * 3600  # detik
 # Kedalaman maksimum ekstrak bersarang (arsip di dalam arsip):
 # lapis 1 = arsip sumber, lapis 2 = arsip di dalamnya, dst.
 MAKS_LAPIS_EKSTRAK = 3
+
+# Mesin segmen — port dari DownloadEngine + SegmentPlanner di
+# Tasirin Download Manager: berkas >= 5 MB dari server yang mendukung
+# Range dipecah jadi beberapa segmen yang diunduh PARALEL (server
+# yang membatasi kecepatan per koneksi jadi jauh lebih cepat) dan
+# tiap segmen bisa DILANJUTKAN dari byte terakhirnya bila koneksinya
+# putus di tengah. Segmen disimpan sementara di disk, lalu diunggah
+# berurutan lewat pipa unggah yang sama. Server tanpa Range, berkas
+# kecil, atau ruang disk tidak cukup → jalur streaming satu koneksi.
+SEGMEN_MIN_BYTES = 5 * 1024 * 1024
+JUMLAH_SEGMEN = 4
+COBA_SEGMEN_MAKS = 5
+RUANG_DISK_CADANGAN = 256 * 1024 * 1024
 
 
 @dataclass
@@ -855,6 +868,214 @@ async def _url_aman(url: str) -> bool:
     return True
 
 
+def _rencana_segmen(total: int, jumlah: int) -> list[tuple[int, int]]:
+    """Rencana segmen (port SegmentPlanner.plan dari Tasirin
+    Download Manager): pasangan (awal, akhir) inklusif per segmen;
+    segmen terakhir menyerap sisa pembagian."""
+    if total < 2:
+        return [(0, total - 1)]
+    aman = max(2, min(jumlah, total))
+    ukuran = total // aman
+    rencana = []
+    for i in range(aman):
+        awal = i * ukuran
+        akhir = total - 1 if i == aman - 1 else awal + ukuran - 1
+        rencana.append((awal, akhir))
+    return rencana
+
+
+async def _unduh_segmen(
+    client: httpx.AsyncClient, url: str, total: int, direktori: str,
+    job: Job,
+) -> list[str]:
+    """Unduh semua segmen secara paralel ke berkas di `direktori`;
+    kembalikan daftar path segmen berurutan. Tiap segmen dicoba
+    maksimal COBA_SEGMEN_MAKS kali; percobaan berikutnya MELANJUTKAN
+    dari byte yang sudah tertulis di berkas segmennya (Range dari
+    posisi terakhir), bukan mengulang dari nol — resume ala
+    DownloadEngine di Download Manager."""
+    rencana = _rencana_segmen(total, JUMLAH_SEGMEN)
+    progres = [0] * len(rencana)
+    mulai_waktu = time.monotonic()
+
+    async def satu(idx: int, awal: int, akhir: int):
+        panjang = akhir - awal + 1
+        path = os.path.join(direktori, f"segmen-{idx}")
+        for _percobaan in range(COBA_SEGMEN_MAKS):
+            sudah = os.path.getsize(path) if os.path.exists(path) else 0
+            if sudah == panjang:
+                progres[idx] = panjang
+                job.terunduh = sum(progres)
+                return
+            if sudah > panjang:
+                # Berkas segmen lebih besar dari rencananya: isinya
+                # tidak bisa dipercaya, buang dan mulai segmen ini
+                # dari nol pada percobaan ini.
+                os.remove(path)
+                sudah = 0
+            try:
+                async with client.stream(
+                    "GET", url,
+                    headers={"Range": f"bytes={awal + sudah}-{akhir}"},
+                ) as r:
+                    if r.status_code != 206:
+                        # Server tiba-tiba tidak melayani Range untuk
+                        # segmen ini — coba lagi dari posisi terakhir.
+                        continue
+                    with open(path, "ab" if sudah else "wb") as f:
+                        async for potongan in r.aiter_bytes(64 * 1024):
+                            f.write(potongan)
+                            sudah += len(potongan)
+                            progres[idx] = sudah
+                            job.terunduh = sum(progres)
+                            if (
+                                time.monotonic() - mulai_waktu
+                                > BATAS_WAKTU_JOB
+                            ):
+                                raise RuntimeError(
+                                    "Unduhan segmen melewati batas "
+                                    f"waktu {BATAS_WAKTU_JOB // 3600} "
+                                    "jam — dibatalkan."
+                                )
+                    # Aliran berakhir: tuntas atau putus di tengah —
+                    # putaran berikutnya memeriksa ukuran dan
+                    # melanjutkan dari posisi terakhir.
+            except (httpx.HTTPError, OSError):
+                continue
+        sudah = os.path.getsize(path) if os.path.exists(path) else 0
+        if sudah != panjang:
+            raise RuntimeError(
+                f"Segmen {idx + 1} dari {len(rencana)} tidak tuntas "
+                f"sesudah {COBA_SEGMEN_MAKS} percobaan "
+                f"({format_ukuran(sudah)} dari "
+                f"{format_ukuran(panjang)})."
+            )
+        progres[idx] = sudah
+        job.terunduh = sum(progres)
+
+    await asyncio.gather(
+        *(satu(i, a, b) for i, (a, b) in enumerate(rencana))
+    )
+    return [
+        os.path.join(direktori, f"segmen-{i}") for i in range(len(rencana))
+    ]
+
+
+async def _sumber_berkas(berkas: list[str]):
+    """Async iterator isi berkas-berkas lokal secara berurutan —
+    sumber pompa unggah untuk jalur segmen."""
+    for path in berkas:
+        with open(path, "rb") as f:
+            while True:
+                data = await asyncio.to_thread(f.read, 1024 * 1024)
+                if not data:
+                    break
+                yield data
+
+
+async def _unggah_aliran(
+    job: Job, client: httpx.AsyncClient, sesi: str, sumber,
+    kotak_token: list, hitung_unduh: bool,
+):
+    """Pompa byte dari `sumber` (async iterator) ke sesi unggah
+    penyimpanan dalam potongan UKURAN_POTONGAN. Hanya byte yang
+    penyimpanan KONFIRMASI tersimpan (header Range pada jawaban
+    308 — issue #15) yang dibuang dari buffer. `kotak_token` adalah
+    list satu elemen berisi access token aktif, disegarkan di
+    tempat saat jawaban 401. `hitung_unduh` True untuk jalur
+    streaming (byte dihitung sebagai terunduh + batas ukuran/waktu
+    dijaga di sini); False untuk jalur segmen (byte sudah terunduh
+    dan terverifikasi ukurannya lebih dulu). Mengembalikan hasil
+    final penyimpanan; RuntimeError bila potongan terakhir hanya
+    dijawab 308 (issue #14)."""
+    buffer = bytearray()
+    posisi = 0  # byte yang sudah terkirim ke penyimpanan
+    hasil = None
+
+    async def kirim(data: bytes, terakhir: bool) -> int:
+        """Kirim satu potongan; kembalikan jumlah byte yang
+        penyimpanan KONFIRMASI tersimpan untuk potongan ini (dari
+        header Range pada jawaban 308 — issue #15)."""
+        nonlocal posisi, hasil
+        total_akhir = job.terunduh if terakhir else None
+        try:
+            jawab = await simpanan.kirim_potongan(
+                client, sesi, data, posisi, total_akhir
+            )
+        except httpx.HTTPStatusError as e:
+            if e.response.status_code != 401:
+                raise
+            # Access token kedaluwarsa di tengah unggahan panjang:
+            # segarkan sekali lalu ulangi potongan yang sama.
+            kotak_token[0] = await simpanan.ambil_access_token(client)
+            jawab = await simpanan.kirim_potongan(
+                client, sesi, data, posisi, total_akhir
+            )
+        if jawab.get("_308"):
+            hasil = None
+            if terakhir:
+                return 0
+            sampai = jawab.get("terkonfirmasi")
+            terkonfirmasi = (
+                sampai - posisi if sampai is not None else len(data)
+            )
+            terkonfirmasi = max(0, min(terkonfirmasi, len(data)))
+        else:
+            hasil = jawab
+            terkonfirmasi = len(data)
+        posisi += terkonfirmasi
+        job.terunggah = posisi
+        job.catat_kecepatan()
+        return terkonfirmasi
+
+    mulai_waktu = time.monotonic()
+    async for potongan in sumber:
+        if hitung_unduh:
+            job.terunduh += len(potongan)
+            if job.terunduh > MAKS_UKURAN_JOB:
+                raise RuntimeError(
+                    "Unduhan melewati batas ukuran "
+                    f"{format_ukuran(MAKS_UKURAN_JOB)} — dibatalkan."
+                )
+            if time.monotonic() - mulai_waktu > BATAS_WAKTU_JOB:
+                raise RuntimeError(
+                    "Unduhan melewati batas waktu "
+                    f"{BATAS_WAKTU_JOB // 3600} jam — dibatalkan."
+                )
+        buffer.extend(potongan)
+        # Pipa: kirim hanya potongan penuh sebesar UKURAN_POTONGAN
+        # penyimpanan; sisanya tetap di buffer menunggu potongan
+        # berikut. Dari buffer hanya dibuang byte yang penyimpanan
+        # konfirmasi tersimpan (issue #15).
+        macet = 0
+        while len(buffer) >= simpanan.UKURAN_POTONGAN:
+            terkirim = await kirim(
+                bytes(buffer[: simpanan.UKURAN_POTONGAN]), False
+            )
+            if terkirim <= 0:
+                macet += 1
+                if macet >= 5:
+                    raise RuntimeError(
+                        "Penyimpanan tidak mengonfirmasi byte baru "
+                        "berkali-kali — unggahan macet."
+                    )
+                continue
+            macet = 0
+            del buffer[:terkirim]
+
+    # Potongan terakhir menandai total akhir → unggahan selesai.
+    await kirim(bytes(buffer), True)
+    buffer.clear()
+    if hasil is None:
+        # Penyimpanan menjawab 308 pada potongan terakhir: berkas
+        # BELUM final — jangan tandai selesai (issue #14).
+        raise RuntimeError(
+            "Penyimpanan belum mengonfirmasi berkas final — "
+            "unggahan belum tuntas, coba lagi."
+        )
+    return hasil
+
+
 async def _proses(job: Job):
     """Satu job: unduh streaming → buffer potongan → unggah resumable."""
     # Pasang kredensial penyimpanan tujuan job ini ke konteks drive
@@ -901,6 +1122,89 @@ async def _proses(job: Job):
         else:
             raise RuntimeError("URL ditolak: terlalu banyak redirect.")
 
+        # ── Probe mesin segmen: GET satu byte dengan Range. Server
+        # yang mendukung membalas 206 + Content-Range berisi total
+        # asli berkas. Probe gagal/bukan 206 → jalur streaming biasa.
+        probe_total = None
+        probe_tipe = ""
+        probe_disposisi = ""
+        try:
+            async with client.stream(
+                "GET", url_final, headers={"Range": "bytes=0-0"}
+            ) as pr:
+                if pr.status_code == 206:
+                    cocok = re.search(
+                        r"bytes\s+0-0/(\d+)",
+                        pr.headers.get("Content-Range", ""),
+                    )
+                    if cocok:
+                        probe_total = int(cocok.group(1))
+                        probe_tipe = pr.headers.get("Content-Type", "")
+                        probe_disposisi = pr.headers.get(
+                            "Content-Disposition", ""
+                        )
+        except httpx.HTTPError:
+            probe_total = None
+
+        if (
+            probe_total is not None
+            and probe_total >= SEGMEN_MIN_BYTES
+            and shutil.disk_usage(tempfile.gettempdir()).free
+            > probe_total + RUANG_DISK_CADANGAN
+        ):
+            # ── Jalur SEGMEN (mesin Download Manager): unduh paralel
+            # ke disk dulu, lalu unggah berurutan dari berkas segmen.
+            job.total = probe_total
+            if job.total > MAKS_UKURAN_JOB:
+                raise RuntimeError(
+                    "Berkas terlalu besar: "
+                    f"{format_ukuran(job.total)} — batas unduhan "
+                    f"{format_ukuran(MAKS_UKURAN_JOB)}."
+                )
+            if not job.nama_file:
+                job.nama_file = (
+                    _nama_dari_disposition(probe_disposisi)
+                    or _nama_dari_url(job.url)
+                    or f"unduhan-{time.strftime('%Y%m%d-%H%M%S')}"
+                )
+            job.nama_file = _bersihkan_nama(job.nama_file) or (
+                f"unduhan-{time.strftime('%Y%m%d-%H%M%S')}"
+            )
+            direktori_segmen = tempfile.mkdtemp(prefix="tcd-segmen-")
+            try:
+                berkas_segmen = await _unduh_segmen(
+                    client, url_final, probe_total,
+                    direktori_segmen, job,
+                )
+                # Total sesi tetap tidak dideklarasikan (None) —
+                # total akhir diumumkan di potongan terakhir dari
+                # byte aktual yang terhitung (issue #39).
+                sesi = await simpanan.mulai_sesi_unggah(
+                    client,
+                    access_token,
+                    job.nama_file,
+                    probe_tipe or "application/octet-stream",
+                    None,
+                    job.folder_id,
+                )
+                hasil_segmen = await _unggah_aliran(
+                    job, client, sesi,
+                    _sumber_berkas(berkas_segmen),
+                    [access_token], False,
+                )
+                job.catatan = (
+                    f"Mesin segmen: {len(berkas_segmen)} koneksi "
+                    "paralel (ala Tasirin Download Manager)"
+                )
+            finally:
+                shutil.rmtree(direktori_segmen, ignore_errors=True)
+            job.status = "selesai"
+            job.selesai_pada = time.time()
+            job.kecepatan = 0.0
+            if hasil_segmen:
+                job.tautan_drive = _tautan_berkas(hasil_segmen)
+            return
+
         async with client.stream("GET", url_final) as resp:
             resp.raise_for_status()
             panjang = resp.headers.get("Content-Length")
@@ -944,95 +1248,10 @@ async def _proses(job: Job):
                 job.folder_id,
             )
 
-            buffer = bytearray()
-            posisi = 0  # byte yang sudah terkirim ke Drive
-            hasil = None
-
-            async def kirim(data: bytes, terakhir: bool) -> int:
-                """Kirim satu potongan; kembalikan jumlah byte yang
-                Drive KONFIRMASI tersimpan untuk potongan ini (dari
-                header Range pada jawaban 308 — issue #15)."""
-                nonlocal posisi, hasil, access_token
-                total_akhir = job.terunduh if terakhir else None
-                try:
-                    jawab = await simpanan.kirim_potongan(
-                        client, sesi, data, posisi, total_akhir
-                    )
-                except httpx.HTTPStatusError as e:
-                    if e.response.status_code != 401:
-                        raise
-                    # Access token kedaluwarsa di tengah unggahan panjang:
-                    # segarkan sekali lalu ulangi potongan yang sama.
-                    access_token = await simpanan.ambil_access_token(client)
-                    jawab = await simpanan.kirim_potongan(
-                        client, sesi, data, posisi, total_akhir
-                    )
-                if jawab.get("_308"):
-                    hasil = None
-                    if terakhir:
-                        return 0
-                    sampai = jawab.get("terkonfirmasi")
-                    terkonfirmasi = (
-                        sampai - posisi if sampai is not None
-                        else len(data)
-                    )
-                    terkonfirmasi = max(
-                        0, min(terkonfirmasi, len(data))
-                    )
-                else:
-                    hasil = jawab
-                    terkonfirmasi = len(data)
-                posisi += terkonfirmasi
-                job.terunggah = posisi
-                job.catat_kecepatan()
-                return terkonfirmasi
-
-            mulai_waktu = time.monotonic()
-            async for potongan in resp.aiter_bytes(64 * 1024):
-                job.terunduh += len(potongan)
-                if job.terunduh > MAKS_UKURAN_JOB:
-                    raise RuntimeError(
-                        "Unduhan melewati batas ukuran "
-                        f"{format_ukuran(MAKS_UKURAN_JOB)} — "
-                        "dibatalkan."
-                    )
-                if time.monotonic() - mulai_waktu > BATAS_WAKTU_JOB:
-                    raise RuntimeError(
-                        "Unduhan melewati batas waktu "
-                        f"{BATAS_WAKTU_JOB // 3600} jam — dibatalkan."
-                    )
-                buffer.extend(potongan)
-                # Pipa: kirim hanya potongan penuh kelipatan 256 KB;
-                # sisanya tetap di buffer (maks ±4 MB) menunggu potongan
-                # berikut. Dari buffer hanya dibuang byte yang Drive
-                # konfirmasi tersimpan (issue #15).
-                macet = 0
-                while len(buffer) >= simpanan.UKURAN_POTONGAN:
-                    terkirim = await kirim(
-                        bytes(buffer[: simpanan.UKURAN_POTONGAN]), False
-                    )
-                    if terkirim <= 0:
-                        macet += 1
-                        if macet >= 5:
-                            raise RuntimeError(
-                                "Drive tidak mengonfirmasi byte baru "
-                                "berkali-kali — unggahan macet."
-                            )
-                        continue
-                    macet = 0
-                    del buffer[:terkirim]
-
-            # Potongan terakhir menandai total akhir → unggahan selesai.
-            await kirim(bytes(buffer), True)
-            buffer.clear()
-            if hasil is None:
-                # Drive menjawab 308 pada potongan terakhir: berkas
-                # BELUM final di Drive — jangan tandai selesai
-                # (issue #14).
-                raise RuntimeError(
-                    "Drive belum mengonfirmasi berkas final — "
-                    "unggahan belum tuntas, coba lagi."
-                )
+            hasil = await _unggah_aliran(
+                job, client, sesi, resp.aiter_bytes(64 * 1024),
+                [access_token], True,
+            )
 
     job.status = "selesai"
     job.selesai_pada = time.time()

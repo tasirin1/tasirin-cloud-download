@@ -2,6 +2,11 @@
 
 Semua perubahan penting proyek ini dicatat di berkas ini.
 
+## [0.16.0] - 2026-12-01
+
+### Ditambahkan
+- Mesin segmen — port dari DownloadEngine + SegmentPlanner Tasirin Download Manager: berkas ≥ 5 MB dari server pendukung Range diunduh sebagai 4 segmen paralel (resume per segmen dari byte terakhir bila koneksi putus, maks 5 percobaan per segmen), disimpan sementara di disk, lalu diunggah berurutan lewat pipa unggah yang sama; server tanpa Range/berkas kecil/ruang disk kurang jatuh ke jalur streaming satu koneksi yang lama. Pipa unggah diekstrak jadi `_unggah_aliran` dipakai kedua jalur. Kartu job menandai "Mesin segmen: 4 koneksi paralel". Terverifikasi uji lokal: unduhan segmen byte-identik, putus-di-tengah dilanjutkan dari posisi sebenarnya, fallback streaming byte-identik.
+
 ## [0.15.0] - 2026-12-01
 
 Multi-drive fase 3: Dropbox — modul dropbox (API v2, alamat path, unggah sesi tanpa syarat total, jelajah FM + galeri + salin/pindah/hapus), auth /auth/start-db + callback-db, env DROPBOX_* sebagai dropbox-utama, proksi penyedia kini tiga jenis

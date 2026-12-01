@@ -23,6 +23,16 @@ FastAPI.
   beserta pesan error yang jujur).
 - Unggah ke Drive dengan resumable upload (potongan kelipatan 256 KB);
   access token yang kedaluwarsa di tengah unggahan disegarkan otomatis.
+- **Mesin segmen** (port dari DownloadEngine Tasirin Download Manager):
+  berkas ≥ 5 MB dari server yang mendukung Range dipecah jadi 4 segmen
+  yang diunduh paralel dan bisa dilanjutkan dari byte terakhirnya bila
+  koneksi putus, disimpan sementara di disk, lalu diunggah berurutan.
+  Server tanpa Range, berkas kecil, atau ruang disk kurang → jalur
+  streaming satu koneksi seperti biasa. Kartu job menandai unduhan
+  yang memakai mesin ini. Mesin video (yt-dlp, ±1.750 situs termasuk
+  YouTube/TikTok/Instagram/Facebook) dan penggabung alur adaptif
+  (video+audio terpisah → satu MP4) menutupi peran SocialMediaExtractor
+  dan AdaptiveMp4Muxer milik Download Manager.
 - Alur "Hubungkan Google Drive" dari halaman utama — refresh token
   ditampilkan satu kali untuk disalin ke environment Koyeb, tidak pernah
   disimpan di server/disk.
