@@ -2,6 +2,11 @@
 
 Semua perubahan penting proyek ini dicatat di berkas ini.
 
+## [0.12.39] - 2026-12-01
+
+### Diperbaiki
+- Deteksi jenis video saat menambah job tidak lagi memblokir event loop: pencocokan ±1.750 extractor yt-dlp kini berjalan di thread terpisah (panggilan pertama yang memuat yt-dlp bisa ±1 detik) (issue #35).
+
 ## [0.12.38] - 2026-12-01
 
 ### Diperbaiki

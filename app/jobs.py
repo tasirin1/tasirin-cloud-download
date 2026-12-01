@@ -21,7 +21,7 @@ from . import drive, ekstrak, video
 
 USER_AGENT = (
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
-    "(KHTML, like Gecko) Chrome/126.0 Safari/537.36 TasirinCloudDownload/0.12.38"
+    "(KHTML, like Gecko) Chrome/126.0 Safari/537.36 TasirinCloudDownload/0.12.39"
 )
 
 MAKS_PARALEL = 2
@@ -105,6 +105,28 @@ def tambah(
     # adalah tautan halaman video → job video; sisanya job unduh biasa
     # (perilaku lama tidak berubah).
     jenis = "video" if video.url_video(url) else "unduh"
+    return _antrekan(url, nama_file, folder_id, folder_nama, jenis)
+
+
+async def tambah_async(
+    url: str, nama_file: str, folder_id: str = "", folder_nama: str = ""
+) -> Job:
+    """Versi async tambah() untuk handler request (issue #35):
+    deteksi jenis URL melawan ±1.750 extractor yt-dlp adalah kerja
+    CPU sinkron (±7 ms, dan ±1 detik pada panggilan pertama yang
+    memuat yt-dlp) — dijalankan di thread terpisah supaya event loop
+    tidak tertahan dan request lain tetap mengalir."""
+    is_video = await asyncio.to_thread(video.url_video, url)
+    return _antrekan(
+        url, nama_file, folder_id, folder_nama,
+        "video" if is_video else "unduh",
+    )
+
+
+def _antrekan(
+    url: str, nama_file: str, folder_id: str, folder_nama: str,
+    jenis: str,
+) -> Job:
     job = Job(
         url=url,
         nama_file=nama_file.strip(),

@@ -1903,7 +1903,7 @@ async def tambah_job(
                     folder_id = ""
             except Exception:
                 folder_nama = ""
-        jobs.tambah(url, nama_file, folder_id, folder_nama)
+        await jobs.tambah_async(url, nama_file, folder_id, folder_nama)
     return RedirectResponse("/", status_code=303)
 
 
