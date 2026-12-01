@@ -2,6 +2,11 @@
 
 Semua perubahan penting proyek ini dicatat di berkas ini.
 
+## [0.12.48] - 2026-12-01
+
+### Ditambahkan
+- Ekstrak bersarang kini mengenali set pecahan penomoran mentah (.7z.001, .zip.001, .rar.001, ...): volume .001 dibuka sebagai lapis berikutnya seperti set multi-volume lain, bukan diunggah apa adanya. Parser daftar isi 7z juga membuang entri semu arsip gabungan pada listing Split (issue #44).
+
 ## [0.12.47] - 2026-12-01
 
 ### Diperbaiki

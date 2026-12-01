@@ -258,15 +258,39 @@ def _daftar_7z(path_arsip: str) -> list[dict]:
         )
 
     # Parse blok "Kunci = Nilai" yang dipisahkan baris kosong / garis.
-    entri: list[dict] = []
+    # Blok dikumpulkan dulu, entri dibangun sesudahnya: listing arsip
+    # TERPECAH (Type = Split, gaya .001 — issue #44) memuat entri semu
+    # berisi nama arsip gabungan ("game.7z") yang Path-nya PERSIS sama
+    # dengan Path blok kepala arsip dalamnya; entri semu itu bukan
+    # berkas isi dan harus dibuang, dan kepala dalamnya baru muncul
+    # SESUDAH entri semu itu di listing.
+    semua_blok: list[dict] = []
     blok: dict = {}
 
     def simpan():
-        if not blok:
-            return
+        if blok:
+            semua_blok.append(dict(blok))
+
+    for baris in (proc.stdout or "").splitlines():
+        if not baris.strip() or set(baris.strip()) == {"-"}:
+            simpan()
+            blok = {}
+            continue
+        kunci, sep, nilai = baris.partition(" = ")
+        if sep:
+            blok[kunci.strip()] = nilai.strip()
+    simpan()
+
+    nama_kepala = {
+        b["Path"] for b in semua_blok if "Type" in b and "Path" in b
+    }
+    entri: list[dict] = []
+    for blok in semua_blok:
         # Blok kepala arsip punya kunci Type — bukan entri isi.
         if "Type" in blok or "Path" not in blok:
-            return
+            continue
+        if blok["Path"] in nama_kepala:
+            continue  # entri semu arsip gabungan pada listing Split
         attr = (blok.get("Attributes") or "").strip()
         # Atribut 7z bisa berupa: kunci Folder (7z baru), atribut DOS
         # ("D", "D_"), mode unix ("drwxr-xr-x"), atau gabungannya
@@ -300,16 +324,6 @@ def _daftar_7z(path_arsip: str) -> list[dict]:
             "folder": folder,
             "symlink": symlink,
         })
-
-    for baris in (proc.stdout or "").splitlines():
-        if not baris.strip() or set(baris.strip()) == {"-"}:
-            simpan()
-            blok = {}
-            continue
-        kunci, sep, nilai = baris.partition(" = ")
-        if sep:
-            blok[kunci.strip()] = nilai.strip()
-    simpan()
     return entri
 
 
@@ -616,7 +630,12 @@ def iter_ekstrak(
     # rancangannya: arsip dalam yang korup diunggah apa adanya
     # (issue #17).
     try:
-        if bawah.endswith(".zip"):
+        if _POLA_VOLUME_ANGKA.search(bawah):
+            # Volume pertama set pecahan penomoran mentah: 7z yang
+            # membuka — ia membaca .002, .003, ... di folder yang
+            # sama secara otomatis (issue #44).
+            yield from _iter_7z(path_arsip, tmp, maks_berkas, maks_total)
+        elif bawah.endswith(".zip"):
             yield from _iter_zip(path_arsip, tmp, maks_berkas, maks_total)
         elif bawah.endswith((".tar.gz", ".tgz", ".tar")):
             yield from _iter_tar(path_arsip, tmp, maks_berkas, maks_total)
@@ -639,6 +658,8 @@ def iter_ekstrak(
 _PECAHAN_RAR_LAMA = re.compile(r"\.r\d{2}$", re.IGNORECASE)
 _PECAHAN_ZIP_LAMA = re.compile(r"\.z\d{2}$", re.IGNORECASE)
 _POLA_VOLUME_PART = re.compile(r"\.part(\d+)\.(rar|zip|7z)$", re.IGNORECASE)
+# Pecahan gaya penomoran mentah: "game.7z.001", "game.zip.002", ...
+_POLA_VOLUME_ANGKA = re.compile(r"\.(rar|zip|7z)\.(\d{3})$", re.IGNORECASE)
 
 
 def pecahan_atau_arsip(nama: str) -> bool:
@@ -648,7 +669,8 @@ def pecahan_atau_arsip(nama: str) -> bool:
     - ekstensi arsip yang didukung (lihat TEKS_FORMAT),
     - pecahan RAR lama `.r00`–`.r99`,
     - pecahan ZIP lama `.z01`–`.z99`,
-    - pola `.part<angka>.rar` / `.zip` / `.7z`.
+    - pola `.part<angka>.rar` / `.zip` / `.7z`,
+    - pecahan penomoran mentah `.<ekstensi>.NNN` (mis. `.7z.001`).
 
     Dipakai ekstrak bersarang (app/jobs.py): berkas yang True DITAHAN
     dulu di disk lokal (staging) untuk dicoba dibuka lagi sebagai
@@ -659,6 +681,8 @@ def pecahan_atau_arsip(nama: str) -> bool:
         return True
     if _PECAHAN_RAR_LAMA.search(bawah) or _PECAHAN_ZIP_LAMA.search(bawah):
         return True
+    if _POLA_VOLUME_ANGKA.search(bawah):
+        return True
     return bool(_POLA_VOLUME_PART.search(bawah))
 
 
@@ -666,6 +690,8 @@ def _urai_entri_set(rel: str) -> tuple[str, str, str, int | None]:
     """Uraikan path relatif berkas staging menjadi kunci pengelompokan
     set: (folder, batang, kategori, nomor_part).
 
+    - "X.7z.003"      → ("", "X", "angka-7z", 3) — pecahan penomoran
+      mentah; volume pertamanya ".001"
     - "X.part3.rar"   → ("", "X", "part-rar", 3) — ekstensi akhir
       IKUT jadi pembeda: set .part*.rar dan .part*.zip yang bernama
       sama adalah dua set BERBEDA (dulu tercampur jadi satu grup
@@ -678,6 +704,12 @@ def _urai_entri_set(rel: str) -> tuple[str, str, str, int | None]:
     """
     folder, _, nama = (rel or "").rpartition("/")
     bawah = nama.lower()
+    m = _POLA_VOLUME_ANGKA.search(bawah)
+    if m:
+        return (
+            folder, nama[: m.start()],
+            f"angka-{m.group(1).lower()}", int(m.group(2)),
+        )
     m = _POLA_VOLUME_PART.search(bawah)
     if m:
         return (
@@ -707,6 +739,7 @@ def kelompokkan_set(daftar: list[dict]) -> list[dict]:
     Volume pertama ditentukan begini:
 
     - set ".partN": berkas ".part1.*" (tanpa part1 = tidak lengkap);
+    - set ".NNN": berkas ".001" (tanpa .001 = tidak lengkap);
     - set RAR/ZIP lama: berkas ".rar"/".zip" yang berdiri di samping
       pecahan ".rNN"/".zNN" (tanpa dia = tidak lengkap);
     - arsip yang berdiri sendiri (tanpa pecahan): dirinya sendiri.
@@ -720,7 +753,7 @@ def kelompokkan_set(daftar: list[dict]) -> list[dict]:
     for (folder, batang, kategori), anggota_nomor in grup.items():
         anggota = [e for e, _ in anggota_nomor]
         label = f"{folder}/{batang}" if folder else batang
-        if kategori.startswith("part-"):
+        if kategori.startswith(("part-", "angka-")):
             pertama = next((e for e, n in anggota_nomor if n == 1), None)
             hasil.append(
                 {"dasar": label, "pertama": pertama, "anggota": anggota}
