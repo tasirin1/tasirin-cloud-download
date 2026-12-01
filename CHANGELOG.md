@@ -2,6 +2,11 @@
 
 Semua perubahan penting proyek ini dicatat di berkas ini.
 
+## [0.12.41] - 2026-12-01
+
+### Diperbaiki
+- Daftar job tidak lagi tumbuh tanpa batas: job selesai/gagal kini dipangkas otomatis (maks 100 terbaru, paling lama 7 hari); job aktif tidak pernah dibuang (issue #37).
+
 ## [0.12.40] - 2026-12-01
 
 ### Diperbaiki

@@ -21,7 +21,7 @@ from . import drive, ekstrak, video
 
 USER_AGENT = (
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
-    "(KHTML, like Gecko) Chrome/126.0 Safari/537.36 TasirinCloudDownload/0.12.40"
+    "(KHTML, like Gecko) Chrome/126.0 Safari/537.36 TasirinCloudDownload/0.12.41"
 )
 
 MAKS_PARALEL = 2
@@ -97,6 +97,31 @@ class Job:
 DAFTAR: dict[str, Job] = {}
 ANTREAN: asyncio.Queue = asyncio.Queue()
 
+# Batas riwayat job selesai/gagal yang disimpan (issue #37): tanpa
+# ini DAFTAR membesar terus selama proses hidup. Job aktif
+# (antre/jalan) tidak pernah dipangkas; yang selesai/gagal disimpan
+# paling banyak MAKS_JOB_SELESAI terbaru DAN paling lama
+# UMUR_JOB_SELESAI detik — mana yang lebih dulu tercapai.
+MAKS_JOB_SELESAI = 100
+UMUR_JOB_SELESAI = 7 * 24 * 3600
+
+
+def _pangkas_selesai():
+    """Buang job selesai/gagal yang berlebih atau kedaluwarsa dari DAFTAR.
+    Dipanggil tiap job baru ditambahkan."""
+    selesai = sorted(
+        (j for j in DAFTAR.values() if j.status in ("selesai", "gagal")),
+        key=lambda j: j.dibuat,
+        reverse=True,
+    )
+    sekarang = time.time()
+    for j in selesai[MAKS_JOB_SELESAI:]:
+        DAFTAR.pop(j.id, None)
+    for j in selesai[:MAKS_JOB_SELESAI]:
+        acuan = j.selesai_pada or j.dibuat
+        if sekarang - acuan > UMUR_JOB_SELESAI:
+            DAFTAR.pop(j.id, None)
+
 
 def tambah(
     url: str, nama_file: str, folder_id: str = "", folder_nama: str = ""
@@ -142,6 +167,7 @@ def _antrekan(
             job.nama_sementara = _bersihkan_nama(_nama_dari_url(url))
     DAFTAR[job.id] = job
     ANTREAN.put_nowait(job)
+    _pangkas_selesai()
     return job
 
 
@@ -180,6 +206,7 @@ def tambah_ekstrak(arsip_id: str, arsip_nama: str, folder_induk: str) -> Job:
     )
     DAFTAR[job.id] = job
     ANTREAN.put_nowait(job)
+    _pangkas_selesai()
     return job
 
 
