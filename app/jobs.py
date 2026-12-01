@@ -5,6 +5,7 @@ Job hanya disimpan di memori proses — Koyeb restart berarti daftar bersih
 """
 
 import asyncio
+import ipaddress
 import os
 import re
 import shutil
@@ -12,7 +13,7 @@ import tempfile
 import time
 import uuid
 from dataclasses import dataclass, field
-from urllib.parse import unquote, unquote_to_bytes, urlparse
+from urllib.parse import unquote, unquote_to_bytes, urljoin, urlparse
 
 import httpx
 
@@ -20,7 +21,7 @@ from . import drive, ekstrak, video
 
 USER_AGENT = (
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
-    "(KHTML, like Gecko) Chrome/126.0 Safari/537.36 TasirinCloudDownload/0.12.4"
+    "(KHTML, like Gecko) Chrome/126.0 Safari/537.36 TasirinCloudDownload/0.12.5"
 )
 
 MAKS_PARALEL = 2
@@ -672,6 +673,42 @@ async def _proses_video(job: Job):
     job.catatan = ringkas.strip()
 
 
+async def _url_aman(url: str) -> bool:
+    """Penjaga SSRF (issue #2): True hanya bila URL http/https dan
+    host-nya teresolusi HANYA ke alamat publik — satu saja alamat
+    privat/loopback/link-local/reserved/multicast → ditolak. Host yang
+    tidak teresolusi juga ditolak (unduhannya akan gagal juga)."""
+    try:
+        bagian = urlparse(url)
+        host = bagian.hostname
+        skema = bagian.scheme
+    except ValueError:
+        return False
+    if skema not in ("http", "https") or not host:
+        return False
+    try:
+        infos = await asyncio.get_running_loop().getaddrinfo(host, None)
+    except OSError:
+        return False
+    if not infos:
+        return False
+    for info in infos:
+        try:
+            ip = ipaddress.ip_address(info[4][0])
+        except ValueError:
+            continue
+        if (
+            ip.is_private
+            or ip.is_loopback
+            or ip.is_link_local
+            or ip.is_reserved
+            or ip.is_multicast
+            or ip.is_unspecified
+        ):
+            return False
+    return True
+
+
 async def _proses(job: Job):
     """Satu job: unduh streaming → buffer potongan → unggah resumable."""
     if job.jenis == "ekstrak":
@@ -690,11 +727,31 @@ async def _proses(job: Job):
     job.status = "jalan"
     timeout = httpx.Timeout(connect=30.0, read=120.0, write=60.0, pool=30.0)
     async with httpx.AsyncClient(
-        timeout=timeout, follow_redirects=True, headers={"User-Agent": USER_AGENT}
+        timeout=timeout, follow_redirects=False, headers={"User-Agent": USER_AGENT}
     ) as client:
         access_token = await drive.ambil_access_token(client)
 
-        async with client.stream("GET", job.url) as resp:
+        # Penjaga SSRF (issue #2): periksa URL awal dan SETIAP lompatan
+        # redirect — host tidak boleh menunjuk alamat internal/privat.
+        # Rantai diselesaikan dulu di sini; pengambilan isi memakai
+        # url_final TANPA mengikuti redirect lagi.
+        url_final = job.url
+        for _ in range(6):
+            if not await _url_aman(url_final):
+                raise RuntimeError(
+                    "URL ditolak: mengarah ke alamat internal/privat."
+                )
+            async with client.stream("GET", url_final) as cek:
+                if cek.status_code not in (301, 302, 303, 307, 308):
+                    break
+                lokasi = cek.headers.get("Location", "")
+                if not lokasi:
+                    break
+                url_final = urljoin(url_final, lokasi)
+        else:
+            raise RuntimeError("URL ditolak: terlalu banyak redirect.")
+
+        async with client.stream("GET", url_final) as resp:
             resp.raise_for_status()
             panjang = resp.headers.get("Content-Length")
             job.total = int(panjang) if panjang and panjang.isdigit() else None

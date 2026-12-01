@@ -2,6 +2,11 @@
 
 Semua perubahan penting proyek ini dicatat di berkas ini.
 
+## [0.12.5] - 2026-12-01
+
+### Diperbaiki
+- Celah SSRF job unduh ditutup: URL awal dan setiap lompatan redirect kini diperiksa — host yang menunjuk alamat privat/loopback/link-local (termasuk 169.254.169.254 metadata) ditolak, dan pengambilan isi tidak lagi mengikuti redirect buta (issue #2).
+
 ## [0.12.4] - 2026-12-01
 
 ### Diperbaiki
