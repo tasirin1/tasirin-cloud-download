@@ -2,6 +2,11 @@
 
 Semua perubahan penting proyek ini dicatat di berkas ini.
 
+## [0.12.49] - 2026-12-01
+
+### Diperbaiki
+- Pesan galat ekstrak tidak lagi memuat path berkas sementara server: stderr 7z dan pesan arsip rusak disaring dari path absolut sebelum tampil di kartu job (issue #45).
+
 ## [0.12.48] - 2026-12-01
 
 ### Ditambahkan

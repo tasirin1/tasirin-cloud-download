@@ -226,6 +226,18 @@ def _sepertinya_sandi(teks: str) -> bool:
     return "password" in bawah or "encrypted" in bawah
 
 
+_POLA_PATH_SERVER = re.compile(r"/[\w.\-]+(?:/[\w.\-]+)+")
+
+
+def _saring_path(teks: str) -> str:
+    """Ganti path absolut server (mis. /tmp/.../entri.bin) dalam pesan
+    galat alat luar dengan penanda netral (issue #45): pesan itu
+    mengalir ke kartu job di UI, dan struktur direktori internal
+    aplikasi tidak perlu tampil di sana. Nama berkas relatif dan isi
+    diagnostik lain dipertahankan."""
+    return _POLA_PATH_SERVER.sub("<path>", teks or "")
+
+
 def _daftar_7z(path_arsip: str) -> list[dict]:
     """Daftar isi arsip lewat `7z l -slt`.
 
@@ -401,7 +413,8 @@ def _ekstrak_satu_7z(
             raise ValueError(PESAN_SANDI)
         raise RuntimeError(
             "7z gagal mengekstrak entri "
-            f"'{nama_entri}': {galat.strip()[:200] or 'galat tidak dikenal'}"
+            f"'{nama_entri}': "
+            f"{_saring_path(galat).strip()[:200] or 'galat tidak dikenal'}"
         )
     if ukuran_harapan is not None and ditulis != ukuran_harapan:
         tmp.unlink(missing_ok=True)
@@ -649,7 +662,8 @@ def iter_ekstrak(
     except (zipfile.BadZipFile, tarfile.TarError, EOFError,
             zlib.error, lzma.LZMAError, gzip.BadGzipFile) as e:
         raise RuntimeError(
-            f"Arsip rusak atau tidak terbaca ({e.__class__.__name__}: {e})"
+            "Arsip rusak atau tidak terbaca "
+            f"({e.__class__.__name__}: {_saring_path(str(e))})"
         ) from e
 
 
