@@ -131,16 +131,35 @@ def unduh_video(
         # ambil berkas tunggal terbaik maks 1080p.
         format_pilih = "b[height<=1080]/b"
 
+    def _total_sementara() -> int:
+        """Total byte SEMUA berkas di folder job saat ini."""
+        total = 0
+        try:
+            for nama in os.listdir(dir_tujuan):
+                try:
+                    total += os.path.getsize(
+                        os.path.join(dir_tujuan, nama)
+                    )
+                except OSError:
+                    pass
+        except OSError:
+            pass
+        return total
+
     def kait(d: dict):
+        # Batas ukuran berlaku untuk TOTAL satu job (issue #19):
+        # aliran video + audio terpisah dihitung BERSAMA — dulu
+        # batas 4 GB berlaku per berkas (max_filesize yt-dlp), jadi
+        # pasangan aliran bisa mengisi disk hampir 2x lipatnya.
+        if _total_sementara() > maks_ukuran:
+            raise VideoError(
+                "Total unduhan video melewati batas ukuran 4 GB "
+                "— unduhan dihentikan."
+            )
         if kait_progres is None:
             return
         if d.get("status") == "downloading":
             terunduh = d.get("downloaded_bytes") or 0
-            if terunduh > maks_ukuran:
-                raise VideoError(
-                    "Video melewati batas ukuran berkas sementara "
-                    "(4 GB) — unduhan dihentikan."
-                )
             total = d.get("total_bytes") or d.get("total_bytes_estimate")
             kait_progres(terunduh, total, d.get("speed") or 0.0)
         elif d.get("status") == "finished":

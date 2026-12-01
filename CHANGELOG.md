@@ -2,6 +2,11 @@
 
 Semua perubahan penting proyek ini dicatat di berkas ini.
 
+## [0.12.23] - 2026-12-01
+
+### Diperbaiki
+- Batas 4 GB job video kini berlaku untuk TOTAL semua berkas sementara satu job (aliran video + audio dihitung bersama lewat kait progres yang menjumlah isi folder job), bukan per berkas — pasangan aliran besar tidak lagi bisa mengisi disk server hampir dua kali batas (issue #19).
+
 ## [0.12.22] - 2026-12-01
 
 ### Diperbaiki
