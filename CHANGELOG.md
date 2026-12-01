@@ -2,6 +2,11 @@
 
 Semua perubahan penting proyek ini dicatat di berkas ini.
 
+## [0.12.47] - 2026-12-01
+
+### Diperbaiki
+- Ringkasan job ekstrak kini merinci entri yang dilewati per alasan — entri zip terenkripsi disebut tersendiri sebagai 'terenkripsi kata sandi', tidak lagi terkubur di label generik 'batas jumlah berkas atau keamanan' (issue #43).
+
 ## [0.12.46] - 2026-12-01
 
 ### Diperbaiki

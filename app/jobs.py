@@ -21,7 +21,7 @@ from . import drive, ekstrak, video
 
 USER_AGENT = (
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
-    "(KHTML, like Gecko) Chrome/126.0 Safari/537.36 TasirinCloudDownload/0.12.46"
+    "(KHTML, like Gecko) Chrome/126.0 Safari/537.36 TasirinCloudDownload/0.12.47"
 )
 
 MAKS_PARALEL = 2
@@ -643,10 +643,18 @@ async def _proses_ekstrak(job: Job):
     if catatan_set:
         ringkas += "; " + "; ".join(catatan_set)
     if dilewati:
-        ringkas += (
-            f"; {len(dilewati)} entri dilewati "
-            "(batas jumlah berkas atau keamanan)"
+        # Rincian per alasan (issue #43): dulu semua entri yang
+        # dilewati dilabeli generik "(batas jumlah berkas atau
+        # keamanan)" — entri TERENKRIPSI kata sandi di zip ikut
+        # terkubur di label itu, sehingga pengguna mengira ekstrak
+        # berhasil penuh padahal sebagian berkas hilang karena sandi.
+        per_alasan: dict[str, int] = {}
+        for _nama, alasan in dilewati:
+            per_alasan[alasan] = per_alasan.get(alasan, 0) + 1
+        rincian = ", ".join(
+            f"{n} {a}" for a, n in per_alasan.items()
         )
+        ringkas += f"; {len(dilewati)} entri dilewati: {rincian}"
     if berhenti:
         ringkas += f"; berhenti lebih awal: {berhenti}"
     job.catatan = ringkas

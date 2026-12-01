@@ -20,8 +20,12 @@ Format didukung: .zip, .tar, .tar.gz, .tgz (pustaka standar Python) dan
 lain (.tar.bz2, .tar.xz, ...) dikenal sebagai arsip tetapi TIDAK
 didukung — pemanggil menampilkan keterangan itu ke pengguna.
 
-Arsip terproteksi kata sandi TIDAK didukung: job gagal dengan pesan
-jujur, bukan traceback. Begitu juga bila biner `7z` tidak ada di PATH.
+Arsip terproteksi kata sandi TIDAK didukung: untuk .rar/.7z job
+gagal dengan pesan jujur (bukan traceback); untuk .zip, entri yang
+tidak terenkripsi tetap diekstrak dan entri terenkripsi dicatat
+TERSENDIRI di ringkasan job ("N berkas terenkripsi kata sandi")
+supaya tidak dikira berhasil penuh (issue #43). Begitu juga bila
+biner `7z` tidak ada di PATH.
 
 Modul ini juga menyediakan deteksi arsip/pecahan volume
 (`pecahan_atau_arsip`) dan pengelompokan set multi-volume
