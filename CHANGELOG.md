@@ -2,6 +2,11 @@
 
 Semua perubahan penting proyek ini dicatat di berkas ini.
 
+## [0.12.33] - 2026-12-01
+
+### Diperbaiki
+- Ekstrak arsip yang sama tidak bisa lagi diantrekan dua kali selama masih antre/jalan — ketukan ganda atau kirim ulang formulir kini memakai job yang sudah ada, bukan membuat duplikat (issue #29).
+
 ## [0.12.32] - 2026-12-01
 
 ### Diperbaiki

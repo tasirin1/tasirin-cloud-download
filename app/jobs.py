@@ -21,7 +21,7 @@ from . import drive, ekstrak, video
 
 USER_AGENT = (
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
-    "(KHTML, like Gecko) Chrome/126.0 Safari/537.36 TasirinCloudDownload/0.12.32"
+    "(KHTML, like Gecko) Chrome/126.0 Safari/537.36 TasirinCloudDownload/0.12.33"
 )
 
 MAKS_PARALEL = 2
@@ -123,12 +123,30 @@ def tambah(
     return job
 
 
+def ekstrak_aktif(arsip_id: str) -> Job | None:
+    """Job ekstrak yang sedang antre/jalan untuk arsip ini, bila ada
+    (penjaga duplikat issue #29)."""
+    for j in DAFTAR.values():
+        if (
+            j.jenis == "ekstrak"
+            and j.arsip_id == arsip_id
+            and j.status in ("antre", "jalan")
+        ):
+            return j
+    return None
+
+
 def tambah_ekstrak(arsip_id: str, arsip_nama: str, folder_induk: str) -> Job:
     """Buat job ekstrak arsip dari File Manager.
 
     arsip_id + arsip_nama berasal dari metadata Drive API (sudah
     divalidasi route), folder_induk = folder berisi arsip itu.
+    Bila ekstrak arsip yang sama masih antre/jalan, job lama yang
+    dikembalikan (tidak dibuat duplikat).
     """
+    ada = ekstrak_aktif(arsip_id)
+    if ada is not None:
+        return ada
     job = Job(
         url=f"drive://{arsip_id}",
         nama_file=arsip_nama,

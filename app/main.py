@@ -2630,6 +2630,12 @@ async def files_ekstrak(
             ".zip, .tar, .tar.gz, .tgz, .rar, .7z.",
         )
     induk = (info.get("parents") or [""])[0]
+    if jobs.ekstrak_aktif(info["id"]) is not None:
+        return _ke_files(
+            folder,
+            f"Ekstrak {nama} sudah sedang berjalan — tidak dibuat "
+            "duplikat. Pantau statusnya di daftar tugas di bawah.",
+        )
     jobs.tambah_ekstrak(info["id"], nama, induk)
     return _ke_files(
         folder,
