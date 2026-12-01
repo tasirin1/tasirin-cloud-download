@@ -2,6 +2,17 @@
 
 Semua perubahan penting proyek ini dicatat di berkas ini.
 
+## [0.8.1] - 2026-12-01
+
+### Diperbaiki
+
+- **Tombol titik-tiga topbar kembali ke kanan.** Baris topbar memakai
+  `flex-wrap: wrap`, jadi di layar HP sempit tombol titik-tiga (menu
+  Tema) turun ke baris kedua di sisi kiri. Baris topbar sekarang tidak
+  membungkus (`nowrap`); merek boleh menyusut (nama aplikasi terpotong
+  rapi bila perlu), chip status dan tombol titik-tiga terkunci di
+  kanan pada baris yang sama.
+
 ## [0.8.0] - 2026-12-01
 
 ### Diperbaiki

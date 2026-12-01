@@ -171,27 +171,31 @@ GAYA = """
           border-bottom:1px solid var(--line);box-shadow:var(--shadow-sm);
           padding-top:env(safe-area-inset-top,0px)}
   .topbar-in{max-width:880px;margin:0 auto;padding:12px 16px;display:flex;
-             align-items:center;gap:8px;flex-wrap:wrap;
+             align-items:center;gap:8px;flex-wrap:nowrap;
              padding-left:max(16px,env(safe-area-inset-left,0px));
              padding-right:max(16px,env(safe-area-inset-right,0px))}
   .brand{display:flex;align-items:center;gap:10px;margin-right:auto;
+         min-width:0;
          cursor:pointer;text-decoration:none;color:inherit}
   .brand-mark{width:34px;height:34px;flex:0 0 auto;
               border-radius:var(--radius-sm);background:var(--grad);
               color:#fff;display:inline-flex;align-items:center;
               justify-content:center;box-shadow:0 3px 10px var(--grad-shadow)}
   .brand-mark svg{width:18px;height:18px;display:block}
-  .brand-word{font-weight:800;font-size:16px;line-height:1.25;color:var(--ink)}
+  .brand-word{font-weight:800;font-size:16px;line-height:1.25;color:var(--ink);
+              white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .brand-word small{display:block;font-weight:500;font-size:11px;
                     opacity:.62;letter-spacing:.3px}
   /* Chip status di kanan topbar (acuan: .srv-chip/.ro-chip) */
   .srv-chip{display:inline-flex;align-items:center;gap:7px;min-height:32px;
+            flex:0 0 auto;
             padding:5px 12px;border-radius:999px;border:1px solid var(--line);
             background:var(--card);font-size:12px;font-weight:700;
             color:var(--muted);white-space:nowrap}
   .srv-chip i{width:8px;height:8px;border-radius:50%;background:var(--green);
               box-shadow:0 0 0 3px var(--green-bg);flex:0 0 auto}
   .ro-chip{display:inline-flex;align-items:center;gap:6px;min-height:32px;
+           flex:0 0 auto;
            padding:5px 12px;border-radius:999px;
            border:1px solid var(--red-line);background:var(--red-bg);
            color:var(--red);font-size:12px;font-weight:700;white-space:nowrap}
@@ -200,7 +204,7 @@ GAYA = """
                     flex:0 0 auto}
   /* ---- Menu titik-tiga topbar (acuan: .more-wrap/.more-btn/.more-menu)
      Menampung tombol Tema seperti menu "more" acuan. ---- */
-  .more-wrap{position:relative}
+  .more-wrap{position:relative;flex:0 0 auto}
   .more-btn{display:inline-flex;align-items:center;justify-content:center;
             width:40px;height:40px;padding:0;border-radius:50%;
             border:1px solid var(--line);background:var(--card);
