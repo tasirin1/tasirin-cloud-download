@@ -2,6 +2,11 @@
 
 Semua perubahan penting proyek ini dicatat di berkas ini.
 
+## [0.12.32] - 2026-12-01
+
+### Diperbaiki
+- Kode sampah dibersihkan dari main.py: konstanta _SVG_TAB_KELUAR, aturan CSS mati (.err-actions, .item-retry, form.inline, .selesai), dan variabel --mm-* yang tak pernah dipakai (issue #28).
+
 ## [0.12.31] - 2026-12-01
 
 ### Ditambahkan

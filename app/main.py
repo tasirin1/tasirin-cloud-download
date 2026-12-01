@@ -147,8 +147,6 @@ GAYA_CSS = """
     --shadow-up:0 -12px 32px rgba(23,32,58,.18);
     --topbar-bg:#fbfcfe; --tabbar-bg:#fbfcfe;
     --track:#e9edf5; --hover-soft:#e3e8f4;
-    --mm-bg:#f9f9f9; --mm-ink:#0f0f0f; --mm-muted:#606060;
-    --mm-thumb:#e5e5e5; --mm-hover:rgba(0,0,0,.06);
   }
   :root[data-theme="dark"]{
     color-scheme:dark;
@@ -170,8 +168,6 @@ GAYA_CSS = """
     --shadow-up:0 -12px 32px rgba(0,0,0,.5);
     --topbar-bg:#0D1738; --tabbar-bg:#0D1738;
     --track:#1E2A4A; --hover-soft:#1B2748;
-    --mm-bg:#070B18; --mm-ink:#EAF0FF; --mm-muted:#93A5CC;
-    --mm-thumb:#141E3D; --mm-hover:rgba(255,255,255,.08);
   }
   :root[data-theme="dark"] body{
     background:linear-gradient(180deg, var(--primary-soft),
@@ -416,17 +412,6 @@ GAYA_CSS = """
   .err{ color:var(--red); margin-top:2px; font-size:12px;
     word-break:break-word; }
   .err-text{ font-weight:600; }
-  .err-actions{ margin-top:2px; }
-  .item-retry{ display:inline-flex; align-items:center;
-    justify-content:center; gap:3px; min-height:40px; padding:6px 14px;
-    border-radius:999px; border:1px solid var(--line);
-    background:var(--card); color:var(--primary); font-size:12px;
-    font-weight:700; cursor:pointer; transition:all .15s ease;
-    vertical-align:middle; text-decoration:none; }
-  .item-retry:hover{ border-color:var(--primary);
-    background:var(--primary-soft); }
-  .item-retry .btn-ico{ width:13px; height:13px; margin-right:1px;
-    vertical-align:-2px; }
   .bar-wrap{ display:flex; align-items:center; gap:6px; margin-top:2px; }
   .bar{ height:3px; flex:1; background:var(--track); position:relative;
     border-radius:999px; overflow:hidden; }
@@ -862,7 +847,6 @@ GAYA_CSS = """
   h2{ font-size:17px; font-weight:800; letter-spacing:-.2px;
     margin:2px 0 10px; }
   label{ display:block; font-weight:600; margin:2px 0 0; }
-  form.inline{ display:inline; }
   .kartu{ background:var(--card); border:1px solid var(--line);
     border-radius:var(--radius); padding:16px; margin:12px 0;
     box-shadow:var(--shadow); }
@@ -880,7 +864,6 @@ GAYA_CSS = """
   code{ background:var(--bg-soft); padding:1px 5px; border-radius:6px;
     word-break:break-all; }
   .gagal{ color:var(--red); }
-  .selesai{ color:var(--green); }
   .gal-date{ font-size:11px; color:var(--muted); white-space:nowrap; }
   .pemutar video{ width:100%; max-height:70vh; background:#000;
     border-radius:12px; display:block; margin-top:8px; }
@@ -922,14 +905,6 @@ _SVG_TAB_GALERI = (
     "<rect x='3' y='4' width='18' height='16' rx='3'/>"
     "<circle cx='9' cy='10' r='2'/>"
     "<path d='M3 17l5-5 3 3 4-4 6 6'/></svg>"
-)
-
-_SVG_TAB_KELUAR = (
-    "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' "
-    "stroke-width='2' stroke-linecap='round' stroke-linejoin='round'>"
-    "<path d='M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4'/>"
-    "<polyline points='16 17 21 12 16 7'/>"
-    "<line x1='21' y1='12' x2='9' y2='12'/></svg>"
 )
 
 _SVG_TAMBAH = (
