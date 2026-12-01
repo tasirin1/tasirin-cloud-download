@@ -505,7 +505,10 @@ def _urai_entri_set(rel: str) -> tuple[str, str, str, int | None]:
     """Uraikan path relatif berkas staging menjadi kunci pengelompokan
     set: (folder, batang, kategori, nomor_part).
 
-    - "X.part3.rar"   → ("", "X", "part", 3)
+    - "X.part3.rar"   → ("", "X", "part-rar", 3) — ekstensi akhir
+      IKUT jadi pembeda: set .part*.rar dan .part*.zip yang bernama
+      sama adalah dua set BERBEDA (dulu tercampur jadi satu grup
+      dan set kedua terhapus tanpa pernah dibuka — issue #20)
     - "X.r07"         → ("", "X", "rar", None) — pecahan RAR lama
     - "X.rar"         → ("", "X", "rar", None) — kepala/volume pertama
     - "X.z02"/"X.zip" → kategori "zip", pola yang sama
@@ -516,7 +519,10 @@ def _urai_entri_set(rel: str) -> tuple[str, str, str, int | None]:
     bawah = nama.lower()
     m = _POLA_VOLUME_PART.search(bawah)
     if m:
-        return folder, nama[: m.start()], "part", int(m.group(1))
+        return (
+            folder, nama[: m.start()],
+            f"part-{m.group(2).lower()}", int(m.group(1)),
+        )
     m = _PECAHAN_RAR_LAMA.search(bawah)
     if m:
         return folder, nama[: m.start()], "rar", None
@@ -553,7 +559,7 @@ def kelompokkan_set(daftar: list[dict]) -> list[dict]:
     for (folder, batang, kategori), anggota_nomor in grup.items():
         anggota = [e for e, _ in anggota_nomor]
         label = f"{folder}/{batang}" if folder else batang
-        if kategori == "part":
+        if kategori.startswith("part-"):
             pertama = next((e for e, n in anggota_nomor if n == 1), None)
             hasil.append(
                 {"dasar": label, "pertama": pertama, "anggota": anggota}

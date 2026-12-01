@@ -2,6 +2,11 @@
 
 Semua perubahan penting proyek ini dicatat di berkas ini.
 
+## [0.12.24] - 2026-12-01
+
+### Diperbaiki
+- Pengelompokan set multi-volume kini membedakan ekstensi akhir: set .part*.rar dan .part*.zip yang bernama sama tidak lagi tercampur jadi satu grup (dulu volume pertama salah satu set dibuka, lalu anggota set lain ikut terhapus tanpa pernah dibuka — isi set kedua hilang) (issue #20).
+
 ## [0.12.23] - 2026-12-01
 
 ### Diperbaiki
