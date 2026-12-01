@@ -2,6 +2,11 @@
 
 Semua perubahan penting proyek ini dicatat di berkas ini.
 
+## [0.12.35] - 2026-12-01
+
+### Diperbaiki
+- Endpoint putar Galeri kini memverifikasi mimeType berkas dari metadata Drive: hanya video yang boleh di-stream, berkas lain (termasuk HTML) ditolak 415 (issue #31).
+
 ## [0.12.34] - 2026-12-01
 
 ### Diperbaiki

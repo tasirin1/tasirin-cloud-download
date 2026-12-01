@@ -2946,6 +2946,20 @@ async def galeri_putar(request: Request, file_id: str):
         return JSONResponse(
             {"error": "Google Drive belum terhubung."}, status_code=503
         )
+    # Endpoint ini khusus video (issue #31): verifikasi mimeType dari
+    # metadata Drive dulu — tanpa ini, berkas apa pun (termasuk HTML)
+    # bisa di-stream lewat origin aplikasi.
+    try:
+        info = await drive.ambil_info_berkas(file_id)
+    except Exception:
+        return JSONResponse(
+            {"error": "Berkas tidak ditemukan di Drive."},
+            status_code=404,
+        )
+    if not str(info.get("mimeType", "")).startswith("video/"):
+        return JSONResponse(
+            {"error": "Berkas ini bukan video."}, status_code=415
+        )
     range_header = request.headers.get("range", "")
     try:
         aliran = await drive.buka_media(file_id, range_header)
