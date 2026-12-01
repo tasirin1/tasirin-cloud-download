@@ -30,11 +30,14 @@ arsip di dalam arsip (pola rilis scene: set .rar + .r00... di dalam
 arsip luar) dibuka lapis demi lapis sampai ketemu isi aslinya.
 """
 
+import gzip
+import lzma
 import re
 import shutil
 import subprocess
 import tarfile
 import zipfile
+import zlib
 from pathlib import Path
 
 MAKS_BERKAS = 500
@@ -405,17 +408,29 @@ def iter_ekstrak(
     kerja.mkdir(parents=True, exist_ok=True)
     tmp = kerja / "entri.bin"
     bawah = (nama_arsip or "").lower()
-    if bawah.endswith(".zip"):
-        yield from _iter_zip(path_arsip, tmp, maks_berkas, maks_total)
-    elif bawah.endswith((".tar.gz", ".tgz", ".tar")):
-        yield from _iter_tar(path_arsip, tmp, maks_berkas, maks_total)
-    elif bawah.endswith((".rar", ".7z")):
-        yield from _iter_7z(path_arsip, tmp, maks_berkas, maks_total)
-    else:
-        raise ValueError(
-            f"Format arsip tidak didukung: {nama_arsip} "
-            f"(yang didukung: {TEKS_FORMAT})"
-        )
+    # Galat arsip korup dari pustaka standar (BadZipFile, TarError,
+    # EOFError, zlib/lzma/gzip) BUKAN ValueError/RuntimeError —
+    # tanpa pembungkus ini ia lolos dari kontrak pengecualian modul
+    # ini dan membunuh seluruh job ekstrak bersarang, padahal
+    # rancangannya: arsip dalam yang korup diunggah apa adanya
+    # (issue #17).
+    try:
+        if bawah.endswith(".zip"):
+            yield from _iter_zip(path_arsip, tmp, maks_berkas, maks_total)
+        elif bawah.endswith((".tar.gz", ".tgz", ".tar")):
+            yield from _iter_tar(path_arsip, tmp, maks_berkas, maks_total)
+        elif bawah.endswith((".rar", ".7z")):
+            yield from _iter_7z(path_arsip, tmp, maks_berkas, maks_total)
+        else:
+            raise ValueError(
+                f"Format arsip tidak didukung: {nama_arsip} "
+                f"(yang didukung: {TEKS_FORMAT})"
+            )
+    except (zipfile.BadZipFile, tarfile.TarError, EOFError,
+            zlib.error, lzma.LZMAError, gzip.BadGzipFile) as e:
+        raise RuntimeError(
+            f"Arsip rusak atau tidak terbaca ({e.__class__.__name__}: {e})"
+        ) from e
 
 
 # ---------- Deteksi arsip & pecahan volume (ekstrak bersarang) ----------

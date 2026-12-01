@@ -2,6 +2,11 @@
 
 Semua perubahan penting proyek ini dicatat di berkas ini.
 
+## [0.12.20] - 2026-12-01
+
+### Diperbaiki
+- Arsip korup tidak lagi membunuh seluruh job ekstrak bersarang: galat pustaka standar (BadZipFile, TarError, EOFError, zlib/lzma/gzip) kini dibungkus jadi RuntimeError sesuai kontrak ekstrak, sehingga jalur 'arsip dalam tidak bisa dibuka → unggah apa adanya' bekerja sebagaimana dirancang (issue #17).
+
 ## [0.12.19] - 2026-12-01
 
 ### Diperbaiki
