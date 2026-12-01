@@ -2,6 +2,11 @@
 
 Semua perubahan penting proyek ini dicatat di berkas ini.
 
+## [0.12.34] - 2026-12-01
+
+### Diperbaiki
+- Breadcrumb File Manager tidak lagi memanggil API Drive serial per tingkat folder: metadata folder kini di-cache 5 menit, jadi membuka folder dalam sesudah kunjungan pertama nyaris tanpa panggilan API (issue #30).
+
 ## [0.12.33] - 2026-12-01
 
 ### Diperbaiki

@@ -2430,14 +2430,14 @@ async def file_manager(request: Request, folder: str = "", pesan: str = ""):
     rantai: list[tuple[str, str]] = []  # dari root menuju folder ini
     if folder_id:
         try:
-            info = await drive.ambil_info_berkas(folder_id)
+            info = await drive.ambil_info_folder_cache(folder_id)
             if info.get("mimeType") != drive.MIME_FOLDER:
                 raise ValueError("bukan folder")
             rantai.append((info["id"], info.get("name", "")))
             induk = (info.get("parents") or [""])[0]
             jaga = 0
             while induk and jaga < 10:
-                info_induk = await drive.ambil_info_berkas(induk)
+                info_induk = await drive.ambil_info_folder_cache(induk)
                 rantai.append((info_induk["id"], info_induk.get("name", "")))
                 induk = (info_induk.get("parents") or [""])[0]
                 jaga += 1

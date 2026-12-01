@@ -299,6 +299,27 @@ def batalkan_cache_folder():
     _CACHE_VIDEO["data"] = None
     _CACHE_VIDEO["waktu"] = 0.0
     _CACHE_VIDEO["kunci"] = None
+    _CACHE_INFO_FOLDER.clear()
+
+
+# Cache metadata folder khusus rantai breadcrumb (issue #30): nama +
+# induk folder nyaris tidak pernah berubah, jadi rantai sampai 10
+# tingkat tidak perlu 10 panggilan API serial di setiap muat halaman.
+_CACHE_INFO_FOLDER: dict[str, tuple[float, dict]] = {}
+UMUR_CACHE_INFO_FOLDER = 300  # detik
+
+
+async def ambil_info_folder_cache(file_id: str) -> dict:
+    """Seperti ambil_info_berkas, tetapi hasilnya di-cache 5 menit —
+    hanya untuk membangun breadcrumb. Validasi segar (hapus, ekstrak,
+    putar) tetap memakai ambil_info_berkas langsung."""
+    entri = _CACHE_INFO_FOLDER.get(file_id)
+    sekarang = time.monotonic()
+    if entri and sekarang - entri[0] < UMUR_CACHE_INFO_FOLDER:
+        return entri[1]
+    info = await ambil_info_berkas(file_id)
+    _CACHE_INFO_FOLDER[file_id] = (sekarang, info)
+    return info
 
 
 # ---------- File Manager: jelajah, unduh, unggah lokal, sampah ----------
