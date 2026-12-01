@@ -2,6 +2,11 @@
 
 Semua perubahan penting proyek ini dicatat di berkas ini.
 
+## [0.12.10] - 2026-12-01
+
+### Diperbaiki
+- Stylesheet ±41 KB tidak lagi menempel sebaris di setiap respons HTML: kini dilayani sebagai /aset/gaya.css berversi (?v=versi aplikasi) dengan cache immutable setahun — halaman login menyusut dari ±46 KB jadi ±5 KB dan muatan ulang berkala saat job berjalan hampir tidak lagi mengunduh CSS (issue #7).
+
 ## [0.12.9] - 2026-12-01
 
 ### Diperbaiki

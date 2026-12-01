@@ -30,13 +30,17 @@ from urllib.parse import quote
 
 from fastapi import FastAPI, Form, Request
 from fastapi.responses import (
-    HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse,
+    HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse,
+    StreamingResponse,
 )
 
 from . import drive, ekstrak, jobs
 
 APP_PASSWORD = os.environ.get("APP_PASSWORD", "")
 PUBLIC_BASE_URL = os.environ.get("PUBLIC_BASE_URL", "").rstrip("/")
+# Versi aplikasi (dari User-Agent jobs) — penanda versi URL aset
+# statis supaya cache browser gugur sendiri tiap rilis.
+VERSI_APLIKASI = jobs.USER_AGENT.rsplit("/", 1)[-1]
 
 
 # ---------- Sesi login (token acak per login, disimpan di server) ----------
@@ -108,8 +112,7 @@ def sudah_login(request: Request) -> bool:
 
 # ---------- Tampilan (disamakan dengan remote.src.html Download Manager) ----------
 
-GAYA = """
-<style>
+GAYA_CSS = """
   /* Stylesheet v0.9.0: dibaca baris demi baris dari remote.src.html
      Tasirin Download Manager dan disamakan untuk semua komponen yang
      dipakai aplikasi ini — token (terang+gelap), topbar, chip, menu,
@@ -881,7 +884,6 @@ GAYA = """
   .masuk .sub{ color:var(--muted); font-size:13px; margin-bottom:6px; }
   .masuk .kartu{ text-align:left; }
   .masuk form{ text-align:left; }
-</style>
 """
 
 
@@ -1357,7 +1359,7 @@ def halaman(
         f"<meta name='viewport' content='width=device-width,"
         f"initial-scale=1,viewport-fit=cover'>"
         f"<meta name='theme-color' content='#fbfcfe'>{_FAVICON}"
-        f"<title>{html.escape(judul)}</title>{GAYA}</head>"
+        f"<title>{html.escape(judul)}</title><link rel='stylesheet' href='/aset/gaya.css?v={VERSI_APLIKASI}'></head>"
         f"<body>{_SPRITE_APK}{kepala}<div class='{kelas}'><main>{baris_menu}{isi}</main>"
         f"</div>{fab_sheet}{tabbar}{_SKRIP_TEMA}{_SKRIP_MENU_ITEM}{_SKRIP_RINGKAS}</body></html>"
     )
@@ -1660,6 +1662,22 @@ app = FastAPI(title="Tasirin Cloud Download", lifespan=lifespan)
 @app.get("/healthz")
 async def healthz():
     return JSONResponse({"status": "ok"})
+
+
+@app.get("/aset/gaya.css")
+async def aset_gaya():
+    """Stylesheet sebagai berkas terpisah yang bisa di-cache browser
+    (issue #7): dulu ±41 KB CSS ini menempel sebaris di SETIAP respons
+    HTML. URL-nya diberi ?v=<versi aplikasi>, jadi cache aman
+    (immutable) dan gugur sendiri tiap rilis baru. Tanpa gerbang
+    login — halaman login pun membutuhkannya."""
+    return PlainTextResponse(
+        GAYA_CSS,
+        media_type="text/css",
+        headers={
+            "Cache-Control": "public, max-age=31536000, immutable"
+        },
+    )
 
 
 def _merek_masuk() -> str:
