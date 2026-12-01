@@ -2,6 +2,11 @@
 
 Semua perubahan penting proyek ini dicatat di berkas ini.
 
+## [0.12.31] - 2026-12-01
+
+### Ditambahkan
+- Pertahanan CSRF lapis kedua: POST dengan header Origin yang host-nya tidak sama dengan host aplikasi kini ditolak 403 (SameSite=Lax tetap penjaga utama) (issue #27).
+
 ## [0.12.30] - 2026-12-01
 
 ### Ditambahkan

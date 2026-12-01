@@ -1672,7 +1672,23 @@ async def _header_keamanan(request: Request, call_next):
     (frame-ancestors + X-Frame-Options), nosniff, dan CSP yang membatasi
     sumber skrip/gaya ke aplikasi sendiri — skrip & gaya sebaris yang
     memang dipakai halaman tetap diizinkan ('unsafe-inline'), tetapi
-    skrip dari domain lain dan pembingkaian dari mana pun ditolak."""
+    skrip dari domain lain dan pembingkaian dari mana pun ditolak.
+
+    Sekalian pertahanan CSRF lapis kedua (issue #27): untuk POST, bila
+    header Origin ada dan host-nya tidak sama dengan host aplikasi,
+    permintaan ditolak — SameSite=Lax pada cookie sesi tetap penjaga
+    utama, ini rem cadangannya bila konfigurasi cookie suatu saat
+    berubah. Origin kosong (klien non-browser seperti curl) dibiarkan,
+    karena browser selalu mengirim Origin pada POST."""
+    if request.method == "POST":
+        origin = request.headers.get("origin", "")
+        if origin:
+            from urllib.parse import urlparse
+
+            if urlparse(origin).netloc != request.headers.get("host", ""):
+                return JSONResponse(
+                    {"detail": "Origin tidak dikenal."}, status_code=403
+                )
     resp = await call_next(request)
     resp.headers["Content-Security-Policy"] = (
         "default-src 'self'; script-src 'self' 'unsafe-inline'; "
