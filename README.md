@@ -36,6 +36,11 @@ FastAPI.
 - Nama file **terdeteksi otomatis**: dari header `Content-Disposition`
   server sumber, atau dari nama di URL; kolom nama file manual tetap
   menang bila diisi.
+- **Unduh video dari tautan halaman** (YouTube, TikTok, Instagram,
+  Facebook, X/Twitter, Vimeo, Dailymotion, Twitch, Reddit, dan situs
+  lain yang dikenali yt-dlp): tempel tautan videonya di formulir yang
+  sama — server mengambil videonya (maks 1080p) lalu mengunggahnya ke
+  Drive. Lihat bagian Unduh video di bawah.
 - **File Manager** (halaman `/files`): jelajahi isi Google Drive,
   ekstrak arsip langsung di server, unduh, dan pindahkan berkas ke
   sampah — lihat bagian File Manager di bawah.
@@ -140,6 +145,48 @@ environment variable di Koyeb.
 > tidak lagi cukup. Klik **Hubungkan Google Drive** SATU kali lagi,
 > setujui akses, lalu tempel refresh token BARU yang muncul ke env
 > `GOOGLE_REFRESH_TOKEN` di Koyeb dan restart.
+
+## Unduh video (yt-dlp)
+
+Meniru kemampuan ekstraktor media sosial **Tasirin Download Manager**
+di sisi server memakai **yt-dlp** — padanan server dari
+`SocialMediaExtractor` aplikasi Android itu (yang tidak bisa jalan di
+server karena Kotlin/Android).
+
+- **Deteksi otomatis**: URL yang dikenali extractor yt-dlp
+  *non-generic* (±1.700 situs: YouTube, youtu.be, TikTok, Instagram,
+  Facebook, X/Twitter, Vimeo, Dailymotion, Twitch, Reddit, dll.)
+  menjadi **job video** (kartu tugas berpenanda "Video"); URL berkas
+  langsung dan URL lain tetap menjadi job unduh biasa seperti
+  sebelumnya.
+- **Alur job video**: info video diambil dulu → judul video menjadi
+  nama berkas otomatis (disanitasi; nama manual tetap menang, dan
+  ekstensi hasil ditambahkan bila nama manual tanpa ekstensi) →
+  video diunduh ke berkas sementara di server dengan format terbaik
+  **maks 1080p** — video+audio yang terpisah digabung menjadi **MP4**
+  memakai **ffmpeg** (bila sumbernya memang WebM/MKV, hasil diterima
+  apa adanya dengan ekstensi yang benar) → berkas diunggah ke folder
+  Drive pilihan pengguna lewat resumable upload yang sama. Progres
+  kartu job mengikuti dua fase itu: persen unduh dari situs sumber,
+  lalu persen unggah ke Drive sampai 100%.
+- **Playlist**: hanya **satu video** yang diambil per job (tautan
+  playlist murni → video pertamanya) — dicatat di ringkasan job.
+- **Batas**: berkas sementara video maks **4 GB** (sama seperti
+  ekstrak) dan **selalu dihapus** sesudah job selesai maupun gagal.
+  Selama job video berjalan, video memang ditampung utuh di disk
+  sementara server (beda dengan unduhan berkas biasa yang streaming)
+  — ruang disk Koyeb menjadi batas nyatanya.
+- **Batas jujur — tidak semua video pasti bisa diambil.** Situs yang
+  mewajibkan **login**, konten **dibatasi umur**, atau video privat
+  akan gagal; sebagian situs (terutama **YouTube**) juga kerap
+  **memblokir IP pusat data** seperti IP server Koyeb dan menuntut
+  verifikasi "bukan bot"/cookies — dari hasil uji nyata saat fitur
+  ini dibuat, video TikTok publik berhasil diambil infonya dari
+  server uji, sedangkan YouTube menolak dengan pesan verifikasi bot
+  dan Vimeo meminta login. Bila gagal, job berakhir **gagal rapi**
+  dan **pesan kesalahan asli dari yt-dlp** (diringkas) tampil di
+  kartu job — tidak ada pesan karangan. Tidak ada dukungan cookies/
+  login situs di aplikasi ini.
 
 ## File Manager
 

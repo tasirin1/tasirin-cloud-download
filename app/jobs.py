@@ -16,11 +16,11 @@ from urllib.parse import unquote, unquote_to_bytes, urlparse
 
 import httpx
 
-from . import drive, ekstrak
+from . import drive, ekstrak, video
 
 USER_AGENT = (
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
-    "(KHTML, like Gecko) Chrome/126.0 Safari/537.36 TasirinCloudDownload/0.9.1"
+    "(KHTML, like Gecko) Chrome/126.0 Safari/537.36 TasirinCloudDownload/0.10.0"
 )
 
 MAKS_PARALEL = 2
@@ -33,7 +33,12 @@ MAKS_LAPIS_EKSTRAK = 3
 class Job:
     url: str
     nama_file: str = ""
-    jenis: str = "unduh"  # unduh | ekstrak
+    jenis: str = "unduh"  # unduh | ekstrak | video
+    # Khusus job video: fase berjalan ("unduh" dari situs sumber via
+    # yt-dlp, lalu "unggah" ke Drive) + total byte tahap unduh video
+    # (untuk persen selama fase unduh, sebelum total unggah diketahui).
+    fase: str = ""
+    unduh_total: int | None = None
     # Khusus job ekstrak: arsip sumber di Drive + folder induknya
     # (folder hasil ekstrak dibuat di folder yang sama dengan arsip).
     arsip_id: str = ""
@@ -58,6 +63,12 @@ class Job:
 
     @property
     def persen(self) -> float | None:
+        if self.jenis == "video" and self.fase == "unduh":
+            # Fase unduh dari situs sumber: persen dari byte video
+            # yang sudah tiba (total dari yt-dlp, bisa berupa taksiran).
+            if self.unduh_total:
+                return min(100.0, self.terunduh / self.unduh_total * 100)
+            return None
         if self.total:
             return min(100.0, self.terunggah / self.total * 100)
         return None
@@ -82,14 +93,23 @@ ANTREAN: asyncio.Queue = asyncio.Queue()
 def tambah(
     url: str, nama_file: str, folder_id: str = "", folder_nama: str = ""
 ) -> Job:
+    # Deteksi jenis: URL yang dikenali extractor yt-dlp non-generic
+    # adalah tautan halaman video → job video; sisanya job unduh biasa
+    # (perilaku lama tidak berubah).
+    jenis = "video" if video.url_video(url) else "unduh"
     job = Job(
         url=url,
         nama_file=nama_file.strip(),
+        jenis=jenis,
         folder_id=folder_id.strip(),
         folder_nama=folder_nama.strip(),
     )
     if not job.nama_file:
-        job.nama_sementara = _bersihkan_nama(_nama_dari_url(url))
+        if jenis == "video":
+            host = urlparse(url).netloc or "situs video"
+            job.nama_sementara = f"Video dari {host}"
+        else:
+            job.nama_sementara = _bersihkan_nama(_nama_dari_url(url))
     DAFTAR[job.id] = job
     ANTREAN.put_nowait(job)
     return job
@@ -509,10 +529,114 @@ def format_ukuran_lokal(n: int) -> str:
     return "?"
 
 
+async def _proses_video(job: Job):
+    """Satu job video: unduh dari situs sumber via yt-dlp ke berkas
+    sementara lokal (maks 1080p, gabung MP4 bila ffmpeg ada), lalu
+    unggah berkas itu ke Drive lewat jalur resumable yang sama seperti
+    ekstrak. Berkas sementara selalu dihapus di akhir (folder khusus
+    job dibersihkan di blok finally).
+
+    Nama berkas: nama manual pengguna bila diisi (ekstensi hasil
+    ditambahkan bila nama manual tanpa ekstensi), selain itu judul
+    video dari situs sumber yang disanitasi + ekstensi hasil akhir.
+    Kegagalan yt-dlp diteruskan apa adanya (pesan asli, sudah
+    diringkas modul video) sebagai error job.
+    """
+    if not drive.terhubung():
+        raise RuntimeError(
+            "Google Drive belum terhubung — isi GOOGLE_CLIENT_ID, "
+            "GOOGLE_CLIENT_SECRET, dan GOOGLE_REFRESH_TOKEN di environment "
+            "Koyeb (atau hubungkan lewat tombol di halaman utama), lalu coba lagi."
+        )
+
+    job.status = "jalan"
+    job.fase = "unduh"
+
+    def kait(terunduh: int, total: int | None, kecepatan: float):
+        # Dipanggil dari thread yt-dlp tiap potongan tiba; yt-dlp
+        # memberi kecepatan terhaluskan sendiri.
+        job.terunduh = terunduh
+        if total:
+            job.unduh_total = total
+            job.total = total
+        job.kecepatan = float(kecepatan or 0.0)
+
+    dir_sementara = tempfile.mkdtemp(prefix="tcd-video-")
+    try:
+        hasil = await asyncio.to_thread(
+            video.unduh_video,
+            job.url,
+            dir_sementara,
+            kait,
+            ekstrak.MAKS_TOTAL,  # batas berkas sementara sama: 4 GB
+        )
+
+        ekst = hasil["ekstensi"]
+        if job.nama_file:
+            job.nama_file = _bersihkan_nama(job.nama_file)
+            if job.nama_file and "." not in job.nama_file and ekst:
+                job.nama_file = f"{job.nama_file}.{ekst}"
+        if not job.nama_file:
+            dasar = _bersihkan_nama(hasil["judul"])
+            job.nama_file = (
+                f"{dasar}.{ekst}" if dasar and ekst
+                else dasar or f"video-{time.strftime('%Y%m%d-%H%M%S')}"
+            )
+
+        # Fase unggah: total = ukuran berkas final, persen beralih
+        # ke byte terunggah (properti persen membaca fase ini).
+        job.fase = "unggah"
+        job.total = hasil["ukuran"]
+        job.terunggah = 0
+        job.kecepatan = 0.0
+
+        timeout = httpx.Timeout(connect=30.0, read=180.0, write=120.0,
+                                pool=30.0)
+        async with httpx.AsyncClient(
+            timeout=timeout, follow_redirects=True,
+            headers={"User-Agent": USER_AGENT},
+        ) as client:
+            access_token = await drive.ambil_access_token(client)
+
+            def progres(n: int):
+                job.terunggah += n
+                job.catat_kecepatan()
+
+            hasil_drive = await drive.unggah_berkas_lokal(
+                client,
+                access_token,
+                hasil["path"],
+                job.nama_file,
+                job.folder_id,
+                on_progres=progres,
+            )
+    finally:
+        shutil.rmtree(dir_sementara, ignore_errors=True)
+
+    job.status = "selesai"
+    job.kecepatan = 0.0
+    if hasil_drive and hasil_drive.get("id"):
+        job.tautan_drive = (
+            f"https://drive.google.com/file/d/{hasil_drive['id']}/view"
+        )
+    ringkas = (
+        f"Video {ekst.upper() if ekst else ''} "
+        f"({format_ukuran_lokal(hasil['ukuran'])})"
+    )
+    if hasil["situs"]:
+        ringkas += f" dari {hasil['situs']}"
+    if hasil["playlist"]:
+        ringkas += "; tautan playlist — diambil video pertamanya saja"
+    job.catatan = ringkas.strip()
+
+
 async def _proses(job: Job):
     """Satu job: unduh streaming → buffer potongan → unggah resumable."""
     if job.jenis == "ekstrak":
         await _proses_ekstrak(job)
+        return
+    if job.jenis == "video":
+        await _proses_video(job)
         return
     if not drive.terhubung():
         raise RuntimeError(

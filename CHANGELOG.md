@@ -2,6 +2,33 @@
 
 Semua perubahan penting proyek ini dicatat di berkas ini.
 
+## [0.10.0] - 2026-12-01
+
+### Ditambahkan
+
+- **Mesin unduh video (yt-dlp)** — padanan server dari ekstraktor
+  media sosial Tasirin Download Manager. URL yang dikenali extractor
+  yt-dlp non-generic (±1.700 situs: YouTube, TikTok, Instagram,
+  Facebook, X/Twitter, Vimeo, Dailymotion, Twitch, Reddit, dll.)
+  otomatis menjadi **job video**; URL berkas langsung tetap job
+  unduh biasa. Video diambil maks **1080p**, video+audio terpisah
+  digabung jadi **MP4** dengan **ffmpeg** (baru dipasang di image),
+  nama berkas dari judul video (disanitasi), lalu diunggah ke folder
+  Drive pilihan pengguna lewat resumable upload yang sama. Progres
+  kartu job dua fase (unduh dari situs sumber → unggah ke Drive),
+  kartu berpenanda lencana "Video", dan petunjuk dukungan tautan
+  video ditambahkan di sheet tambah unduhan. Berkas sementara maks
+  4 GB dan selalu dihapus sesudah job selesai/gagal. Playlist hanya
+  diambil satu video (yang pertama). Dependensi baru: `yt-dlp` +
+  `curl-cffi` (impersonasi peramban yang diminta sebagian situs).
+- **Batas jujur**: video yang mewajibkan login, dibatasi umur, atau
+  dari situs yang memblokir IP pusat data bisa gagal — job gagal
+  rapi dan pesan kesalahan asli yt-dlp tampil di kartu job. Uji
+  nyata saat rilis: info video TikTok publik berhasil diambil;
+  YouTube menolak dari IP server uji ("Sign in to confirm you're
+  not a bot") dan Vimeo meminta login — jadi YouTube dari server
+  Koyeb **belum terbukti** bisa dan tidak dijanjikan.
+
 ## [0.9.1] - 2026-12-01
 
 ### Diubah

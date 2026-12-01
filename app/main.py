@@ -264,6 +264,8 @@ GAYA = """
     border:1px solid var(--amber-line); }
   .b-fail{ background:var(--red-bg); color:var(--red);
     border:1px solid var(--red-line); }
+  .b-jenis{ background:#e8eefc; color:#0D47A1;
+    border:1px solid #c3d4f5; }
   ul.list{ list-style:none; margin:0; padding:0; display:flex;
     flex-direction:column; gap:5px; }
   li.item{ position:relative; overflow:hidden;
@@ -1378,6 +1380,10 @@ def kartu_job(daftar_job: list) -> tuple[str, bool]:
                 f"<div class='meta'><span>{html.escape(j.catatan)}</span>"
                 "</div>"
             )
+        lencana_jenis = (
+            "<span class='badge b-jenis'>Video</span>"
+            if j.jenis == "video" else ""
+        )
         baris.append(
             f"<li class='item {_KELAS_STATUS.get(j.status, '')}'>"
             "<div class='swipe-content'>"
@@ -1389,7 +1395,7 @@ def kartu_job(daftar_job: list) -> tuple[str, bool]:
             f"{err}{aksi}"
             "</div></div>"
             "<div class='item-sub'>"
-            f"<div class='meta'><span class='badge "
+            f"<div class='meta'>{lencana_jenis}<span class='badge "
             f"{_BADGE_STATUS.get(j.status, '')}'>{j.status}</span>"
             f"<span>{detail}</span></div>"
             f"{progres}"
@@ -1630,7 +1636,7 @@ def _lembar_tambah(opsi_html: str, catatan_folder: str) -> str:
         f"title='Tutup' aria-label='Tutup'>{_SVG_TUTUP}</button></div>"
         "<textarea id='url' name='url' rows='2' required "
         "aria-label='URL file' "
-        "placeholder='URL file (https://…)'></textarea>"
+        "placeholder='URL file atau tautan video (https://…)'></textarea>"
         "<select name='folder_id' id='folderTujuan' "
         "aria-label='Folder tujuan'>"
         + opsi_html
@@ -1650,8 +1656,11 @@ def _lembar_tambah(opsi_html: str, catatan_folder: str) -> str:
         "Batal</button></div>"
         "<p class='kecil'>Server mengunduh file secara streaming lalu "
         "mengunggahnya ke Drive — file besar tidak ditampung di disk. "
-        "Nama file dideteksi otomatis dari server sumber bila kolom nama "
-        "dikosongkan.</p>"
+        "Tautan video juga didukung (YouTube, TikTok, Instagram, "
+        "Facebook, X, dan lain-lain): server mengambil videonya "
+        "maks 1080p lalu mengunggahnya ke Drive. Nama file dideteksi "
+        "otomatis dari server sumber (untuk video: dari judulnya) "
+        "bila kolom nama dikosongkan.</p>"
         "</form></div>"
         "<noscript><style>"
         ".sheet{position:static;background:none;backdrop-filter:none;"
