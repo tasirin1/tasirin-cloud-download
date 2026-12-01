@@ -2,6 +2,11 @@
 
 Semua perubahan penting proyek ini dicatat di berkas ini.
 
+## [0.12.27] - 2026-12-01
+
+### Diperbaiki
+- Nama entri arsip tidak lagi bisa menipu ekstrak 7z sebagai pola wildcard: terbukti dengan biner 7z asli bahwa entri bernama 'b*.txt' mengeluarkan gabungan isi beberapa berkas sekaligus. Kini ukuran hasil ekstrak tiap entri diverifikasi terhadap daftar isi — ketidakcocokan menggagalkan entri dengan pesan jelas, bukan mengunggah isi gabungan diam-diam (mode batch memang kebal karena tidak meneruskan nama sebagai pola) (issue #23, dugaan yang terbukti).
+
 ## [0.12.26] - 2026-12-01
 
 ### Diperbaiki

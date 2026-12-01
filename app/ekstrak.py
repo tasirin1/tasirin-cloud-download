@@ -311,13 +311,19 @@ def _daftar_7z(path_arsip: str) -> list[dict]:
 
 def _ekstrak_satu_7z(
     biner: str, path_arsip: str, nama_entri: str, tmp: Path,
-    sisa_anggaran: int,
+    sisa_anggaran: int, ukuran_harapan: int | None = None,
 ) -> int:
     """Ekstrak SATU entri ke berkas tmp lewat `7z e -so` (aliran stdout).
 
     Mengembalikan byte yang ditulis. BatasTotalError bila melewati sisa
     anggaran; ValueError(PESAN_SANDI) bila 7z menolak karena sandi;
-    RuntimeError untuk kegagalan 7z lain.
+    RuntimeError untuk kegagalan 7z lain — TERMASUK bila byte yang
+    tertulis tidak sama dengan ukuran entri menurut daftar isi
+    (ukuran_harapan): 7z menafsirkan nama entri sebagai POLA wildcard,
+    jadi entri bernama 'b*.txt' bisa mengeluarkan gabungan beberapa
+    berkas sekaligus (terbukti dengan biner asli — issue #23).
+    Pemeriksaan ukuran inilah yang mencegah isi gabungan itu
+    terunggah diam-diam atas nama satu entri.
     """
     proc = subprocess.Popen(
         [biner, "e", "-so", "--", path_arsip, nama_entri],
@@ -378,6 +384,14 @@ def _ekstrak_satu_7z(
         raise RuntimeError(
             "7z gagal mengekstrak entri "
             f"'{nama_entri}': {galat.strip()[:200] or 'galat tidak dikenal'}"
+        )
+    if ukuran_harapan is not None and ditulis != ukuran_harapan:
+        tmp.unlink(missing_ok=True)
+        raise RuntimeError(
+            f"Ukuran hasil ekstrak entri '{nama_entri}' tidak cocok "
+            f"dengan daftar isi ({ditulis} vs {ukuran_harapan} byte) "
+            "— kemungkinan nama entri dianggap pola wildcard oleh "
+            "7z; entri dilewati demi keamanan isi."
         )
     return ditulis
 
@@ -549,7 +563,8 @@ def _iter_7z(path_arsip: str, tmp: Path, maks_berkas: int, maks_total: int):
         _jenis, e, rel = item
         try:
             ditulis = _ekstrak_satu_7z(
-                biner, path_arsip, e["nama"], tmp, maks_total - total
+                biner, path_arsip, e["nama"], tmp, maks_total - total,
+                ukuran_harapan=e["ukuran"],
             )
         except BatasTotalError:
             yield {"tipe": "berhenti",
