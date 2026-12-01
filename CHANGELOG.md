@@ -2,6 +2,11 @@
 
 Semua perubahan penting proyek ini dicatat di berkas ini.
 
+## [0.12.15] - 2026-12-01
+
+### Diperbaiki
+- Job unduh URL kini punya batas ukuran 4 GB (sama seperti ekstrak/video) dan tenggat waktu total 3 jam: berkas yang Content-Length-nya saja sudah kebesaran ditolak sebelum sesi unggah dibuka, aliran tanpa keterangan ukuran dihentikan saat melewati batas, dan server yang menetes tidak lagi bisa menahan slot pekerja selamanya (issue #12).
+
 ## [0.12.14] - 2026-12-01
 
 ### Diperbaiki

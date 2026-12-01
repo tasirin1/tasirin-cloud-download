@@ -21,10 +21,16 @@ from . import drive, ekstrak, video
 
 USER_AGENT = (
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
-    "(KHTML, like Gecko) Chrome/126.0 Safari/537.36 TasirinCloudDownload/0.12.14"
+    "(KHTML, like Gecko) Chrome/126.0 Safari/537.36 TasirinCloudDownload/0.12.15"
 )
 
 MAKS_PARALEL = 2
+# Batas job unduh URL biasa (issue #12): ukuran maksimum (sama
+# dengan batas ekstrak/video, 4 GB) + tenggat waktu total. Tanpa
+# keduanya, satu URL berkas raksasa/ aliran menetes bisa menahan
+# satu dari dua slot pekerja selamanya.
+MAKS_UKURAN_JOB = ekstrak.MAKS_TOTAL
+BATAS_WAKTU_JOB = 3 * 3600  # detik
 # Kedalaman maksimum ekstrak bersarang (arsip di dalam arsip):
 # lapis 1 = arsip sumber, lapis 2 = arsip di dalamnya, dst.
 MAKS_LAPIS_EKSTRAK = 3
@@ -770,6 +776,13 @@ async def _proses(job: Job):
                 f"unduhan-{time.strftime('%Y%m%d-%H%M%S')}"
             )
 
+            if job.total and job.total > MAKS_UKURAN_JOB:
+                raise RuntimeError(
+                    "Berkas terlalu besar: "
+                    f"{format_ukuran_lokal(job.total)} — batas unduhan "
+                    f"{format_ukuran_lokal(MAKS_UKURAN_JOB)}."
+                )
+
             sesi = await drive.mulai_sesi_unggah(
                 client,
                 access_token,
@@ -803,8 +816,20 @@ async def _proses(job: Job):
                 job.terunggah = posisi
                 job.catat_kecepatan()
 
+            mulai_waktu = time.monotonic()
             async for potongan in resp.aiter_bytes(64 * 1024):
                 job.terunduh += len(potongan)
+                if job.terunduh > MAKS_UKURAN_JOB:
+                    raise RuntimeError(
+                        "Unduhan melewati batas ukuran "
+                        f"{format_ukuran_lokal(MAKS_UKURAN_JOB)} — "
+                        "dibatalkan."
+                    )
+                if time.monotonic() - mulai_waktu > BATAS_WAKTU_JOB:
+                    raise RuntimeError(
+                        "Unduhan melewati batas waktu "
+                        f"{BATAS_WAKTU_JOB // 3600} jam — dibatalkan."
+                    )
                 buffer.extend(potongan)
                 # Pipa: kirim hanya potongan penuh kelipatan 256 KB;
                 # sisanya tetap di buffer (maks ±4 MB) menunggu potongan berikut.
