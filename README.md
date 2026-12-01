@@ -197,6 +197,16 @@ menampilkan isi Google Drive pemilik:
   atas untuk naik level. Tiap entri menampilkan ikon jenis (📁 folder,
   🗜️ arsip, 📄 berkas), nama, ukuran, dan tanggal diubah.
 - **Unduh**: tautan unduh standar Google Drive.
+- **Salin / Pindah**: dari sheet aksi per berkas (tombol ⋯ di baris)
+  pilih "Salin…" atau "Pindah…", lalu pilih folder tujuan di sheet
+  pilih folder (Root My Drive atau folder mana pun). Salin memakai
+  Drive API `files.copy`; pindah memakai `addParents`/`removeParents`.
+- **Folder baru**: menu titik-tiga topbar → "Folder baru" — buat
+  folder di dalam folder yang sedang dibuka.
+- **Multi-seleksi (batch)**: menu titik-tiga topbar → "Pilih banyak"
+  menampilkan kotak centang di tiap baris; bilah batch di atas tabbar
+  menunjukkan jumlah + total ukuran pilihan dan menyediakan Pilih
+  semua, Pindah, Salin, dan Hapus (ke sampah, dengan konfirmasi).
 - **Hapus**: memindahkan berkas/folder ke **sampah Drive** (bukan hapus
   permanen — masih bisa dipulihkan dari sampah), dengan konfirmasi
   di browser.

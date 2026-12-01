@@ -2,6 +2,33 @@
 
 Semua perubahan penting proyek ini dicatat di berkas ini.
 
+## [0.12.0] - 2026-12-01
+
+### Ditambah
+
+- **Operasi berkas File Manager lengkap** (permintaan pengguna:
+  "nggak bisa copy move create folder delete nggak bisa multi
+  seleksi?"), meniru remote web Download Manager:
+  - **Salin** — `drive.salin_berkas` (POST `files/{id}/copy`).
+  - **Pindah** — `drive.pindah_berkas` (PATCH `addParents`/
+    `removeParents` dari parents lama di metadata berkas).
+  - **Folder baru** — route POST `/files/folder-baru` memakai
+    `drive.buat_folder` yang sudah ada; nama disanitasi (tolak
+    kosong/>100 karakter/mengandung garis miring). Tombolnya di
+    menu titik-tiga topbar halaman File Manager.
+  - **Multi-seleksi (batch)** — mode "Pilih banyak" dari menu
+    titik-tiga: kotak centang per baris + bilah batch pola
+    `.fs-batch` acuan (hitungan + total ukuran, Pilih semua,
+    Pindah, Salin, Hapus danger dengan `confirm()`).
+  - **Satu endpoint aksi** POST `/files/aksi` (`aksi`=salin|pindah|
+    hapus, `ids` satu/banyak dipisah koma, `tujuan`, `induk`)
+    melayani sheet aksi per baris maupun batch; semua ID
+    divalidasi `drive.id_valid`, kegagalan sebagian tidak
+    menggagalkan sisanya.
+  - Sheet aksi per baris kini berisi **Salin…** dan **Pindah…** yang
+    membuka sheet pilih folder bersama (Root My Drive + semua
+    folder, datar).
+
 ## [0.11.1] - 2026-12-01
 
 ### Diubah

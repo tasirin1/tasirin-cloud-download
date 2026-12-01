@@ -21,6 +21,8 @@ import hmac
 import html
 import os
 from contextlib import asynccontextmanager
+
+import httpx
 from datetime import datetime
 from zoneinfo import ZoneInfo
 from urllib.parse import quote
@@ -533,6 +535,48 @@ GAYA = """
     overflow-wrap:anywhere; }
   .fs-row .fs-meta{ font-size:12px; color:var(--muted); margin-top:1px;
     white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  /* Bilah batch multi-seleksi (pola .fs-batch acuan, v0.12.0): labuh
+     tepat di atas tabbar; .batch-hide meluncurkannya keluar layar. */
+  .fs-batch{ display:flex; align-items:center; gap:8px; flex-wrap:wrap;
+    justify-content:flex-end; position:fixed; left:0; right:0; z-index:51;
+    bottom:calc(60px + env(safe-area-inset-bottom, 0px));
+    padding:10px 14px; background:var(--topbar-bg);
+    border-top:1px solid var(--line); border-radius:18px 18px 0 0;
+    box-shadow:var(--shadow-up); transition:transform .25s ease; }
+  .fs-batch.batch-hide{ transform:translateY(calc(100% + 68px));
+    visibility:hidden; pointer-events:none;
+    transition:transform .25s ease, visibility 0s .25s; }
+  .fs-batch .fs-batch-count-box{ display:flex; align-items:center;
+    gap:8px; margin-right:auto; min-width:0; }
+  .fs-batch #fsBatchCount{ padding:4px 12px; border-radius:999px;
+    background:var(--primary-soft); color:var(--primary);
+    font-size:13px; font-weight:700; white-space:nowrap; }
+  .fs-batch #fsBatchSize{ font-size:12px; font-weight:600;
+    color:var(--muted); white-space:nowrap; }
+  .fs-batch button{ min-height:40px; padding:10px 12px; font-size:13px;
+    font-weight:600; border-radius:999px; border:1px solid var(--line);
+    background:var(--card); color:var(--ink); cursor:pointer;
+    transition:all .15s ease; white-space:nowrap; }
+  .fs-batch button:hover{ border-color:var(--primary);
+    color:var(--primary); background:var(--primary-soft); }
+  .fs-batch button.danger{ color:var(--red); border-color:var(--red-line); }
+  .fs-batch button.danger:hover{ background:var(--red-bg); color:var(--red); }
+  .fs-batch .fs-batch-close{ width:40px; height:40px; padding:0;
+    border-radius:50%; display:inline-flex; align-items:center;
+    justify-content:center; font-size:14px; }
+  .fs-batch .btn-ico{ width:15px; height:15px; margin-right:4px; }
+  /* Kotak centang multi-seleksi per baris (pola .fs-check acuan):
+     hanya tampil saat daftar dalam mode batch (.batch-on). */
+  .fs-check{ flex:0 0 22px; height:22px; border-radius:50%;
+    border:2px solid var(--muted); display:none; align-items:center;
+    justify-content:center; font-size:13px; color:#fff; line-height:1;
+    background:transparent; padding:0; cursor:pointer; }
+  .fs-list.batch-on .fs-check{ display:flex; }
+  .fs-check.on{ background:var(--primary); border-color:var(--primary); }
+  .fs-check.on::before{ content:'✓'; }
+  :root[data-theme="dark"] .fs-check.on{ color:#212121; }
+  .fs-list.batch-on .fs-more-btn, .fs-list.batch-on .fs-stream-btn{
+    display:none; }
   .fs-ico{ flex:0 0 38px; height:38px; border-radius:var(--radius-sm);
     display:inline-flex; align-items:center; justify-content:center;
     font-size:18px; background:var(--bg-soft);
@@ -1008,6 +1052,22 @@ _SVG_AKSI_SAMPAH = (
     f"<svg {_ATR_SVG_GARIS}>"
     "<path d='M4 7h16'/><path d='M9 7V5h6v2'/>"
     "<path d='M6 7l1 13h10l1-13'/><path d='M10 11v5M14 11v5'/></svg>"
+)
+_SVG_AKSI_SALIN = (
+    f"<svg {_ATR_SVG_GARIS}>"
+    "<rect x='9' y='9' width='12' height='12' rx='2'/>"
+    "<path d='M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1'/>"
+    "</svg>"
+)
+_SVG_AKSI_PINDAH = (
+    f"<svg {_ATR_SVG_GARIS}>"
+    "<line x1='5' y1='12' x2='19' y2='12'/>"
+    "<polyline points='13 6 19 12 13 18'/></svg>"
+)
+_SVG_TUTUP_X = (
+    f"<svg {_ATR_SVG_GARIS}>"
+    "<line x1='5' y1='5' x2='19' y2='19'/>"
+    "<line x1='19' y1='5' x2='5' y2='19'/></svg>"
 )
 
 _FAVICON = (
@@ -1943,6 +2003,8 @@ _SKRIP_FS = (
     "daftar=document.getElementById('daftarFs');"
     f"var IKON_UNDUH={_SVG_AKSI_UNDUH!r},"
     f"IKON_ARSIP={_SVG_FS_ARC!r},"
+    f"IKON_SALIN={_SVG_AKSI_SALIN!r},"
+    f"IKON_PINDAH={_SVG_AKSI_PINDAH!r},"
     f"IKON_SAMPAH={_SVG_AKSI_SAMPAH!r};"
     "function tutup(){lembar.classList.add('hidden')}"
     "function kirimForm(action,fields){"
@@ -1971,6 +2033,10 @@ _SKRIP_FS = (
     "window.open(unduh,'_blank','noopener')});"
     "if(ekstrak)buatTombol(IKON_ARSIP,'Ekstrak arsip',false,function(){"
     "kirimForm('/files/ekstrak',{file_id:id,folder:folder})});"
+    "buatTombol(IKON_SALIN,'Salin…',false,function(){"
+    "if(window.fsPilihFolder)window.fsPilihFolder('salin',id)});"
+    "buatTombol(IKON_PINDAH,'Pindah…',false,function(){"
+    "if(window.fsPilihFolder)window.fsPilihFolder('pindah',id)});"
     "buatTombol(IKON_SAMPAH,'Pindahkan ke sampah',true,function(){"
     "if(confirm('Pindahkan berkas ini ke sampah Drive? Berkas masih "
     "bisa dipulihkan dari sampah.'))"
@@ -1983,6 +2049,196 @@ _SKRIP_FS = (
     "if(e.target===lembar)tutup()});"
     "})();</script>"
 )
+
+
+# Item menu titik-tiga khusus File Manager (v0.12.0): "Folder baru"
+# membuka sheet folder baru; "Pilih banyak" mengalihkan mode batch.
+# Keduanya digerakkan JS di _skrip_fs2 — tanpa JS tombolnya diam saja
+# dan menu lain tetap jalan.
+_MENU_FS = (
+    "<button id='fsMenuFolderBaru' type='button'>Folder baru</button>"
+    "<button id='fsMenuPilih' type='button'>Pilih banyak</button>"
+)
+
+
+def _lembar_pilih_folder(daftar: list[dict]) -> str:
+    """Sheet pilih folder tujuan untuk aksi Salin/Pindah — dipakai
+    sheet aksi per baris maupun bilah batch (pola .sheet acuan).
+    Pilihan: tombol Root My Drive + semua folder Drive (datar, dari
+    drive.daftar_folder — tanpa pohon). Ketukan mengirim POST
+    /files/aksi lewat JS (_skrip_fs2) dengan aksi + ids yang berlaku.
+    """
+    tombol = [
+        "<button type='button' data-tujuan=''>"
+        f"<span class='btn-ico'>{_SVG_FS_DIR}</span>"
+        "<span>Root My Drive</span></button>"
+    ]
+    for f in daftar:
+        tombol.append(
+            "<button type='button' "
+            f"data-tujuan='{html.escape(f['id'])}'>"
+            f"<span class='btn-ico'>{_SVG_FS_DIR}</span>"
+            f"<span>{html.escape(f['name'])}</span></button>"
+        )
+    return (
+        "<div id='lembarPilihFolder' class='sheet hidden'>"
+        "<div class='sheet-box'>"
+        "<div class='sheet-title' id='judulPilihFolder'>"
+        "Pilih folder tujuan</div>"
+        "<div class='sheet-list' id='daftarPilihFolder'>"
+        + "".join(tombol)
+        + "</div>"
+        "<button id='batalPilihFolder' type='button' "
+        "class='sheet-cancel'>Batal</button></div></div>"
+    )
+
+
+def _lembar_folder_baru(folder_id: str) -> str:
+    """Sheet buat folder baru di dalam folder yang sedang dibuka
+    (pola .sheet/.add-sheet acuan); kirim POST /files/folder-baru."""
+    return (
+        "<div id='lembarFolderBaru' class='sheet hidden'>"
+        "<form class='sheet-box add-sheet' method='post' "
+        "action='/files/folder-baru'>"
+        "<div class='sheet-title'>Folder baru</div>"
+        f"<input type='hidden' name='induk' "
+        f"value='{html.escape(folder_id)}'>"
+        "<input type='text' name='nama' required maxlength='100' "
+        "aria-label='Nama folder' placeholder='Nama folder'>"
+        "<div class='form-row'>"
+        "<button type='submit' class='btn-main'>Buat folder</button>"
+        "<button id='batalFolderBaru' type='button' class='btn-ghost'>"
+        "Batal</button></div>"
+        "</form></div>"
+    )
+
+
+# Bilah batch multi-seleksi (pola .fs-batch acuan): hitungan + total
+# ukuran pilihan, Pilih semua, Pindah, Salin, Hapus (danger), × batal.
+_BILAH_BATCH = (
+    "<div id='fsBatch' class='fs-batch batch-hide'>"
+    "<span class='fs-batch-count-box'><b id='fsBatchCount'></b>"
+    "<span id='fsBatchSize'></span></span>"
+    "<button id='fsBatchAll' type='button'>Pilih semua</button>"
+    f"<button id='fsBatchMove' type='button'>"
+    f"<span class='btn-ico'>{_SVG_AKSI_PINDAH}</span>Pindah</button>"
+    f"<button id='fsBatchCopy' type='button'>"
+    f"<span class='btn-ico'>{_SVG_AKSI_SALIN}</span>Salin</button>"
+    f"<button id='fsBatchDelete' type='button' class='danger'>"
+    f"<span class='btn-ico'>{_SVG_AKSI_SAMPAH}</span>Hapus</button>"
+    "<button id='fsBatchCancel' type='button' class='fs-batch-close' "
+    "title='Batal memilih' aria-label='Batal memilih'>"
+    f"{_SVG_TUTUP_X}</button>"
+    "</div>"
+)
+
+
+def _skrip_fs2(folder_id: str) -> str:
+    """JS File Manager bagian 2 (v0.12.0): sheet pilih folder (global
+    fsPilihFolder yang dipanggil sheet aksi per baris), sheet folder
+    baru dari menu titik-tiga, dan mode batch multi-seleksi. INDUK =
+    folder yang sedang dibuka, untuk field induk POST /files/aksi."""
+    return (
+        "<script>(function(){"
+        f"var INDUK={folder_id!r};"
+        "function kirimForm(action,fields){"
+        "var f=document.createElement('form');"
+        "f.method='post';f.action=action;"
+        "for(var k in fields){var i=document.createElement('input');"
+        "i.type='hidden';i.name=k;i.value=fields[k];f.appendChild(i)}"
+        "document.body.appendChild(f);f.submit()}"
+        "function tutupMenu(){var m=document.getElementById('menuMore');"
+        "if(m)m.classList.add('hidden');"
+        "var l=document.getElementById('latarMenu');"
+        "if(l)l.classList.remove('show');"
+        "var b=document.getElementById('tombolMore');"
+        "if(b)b.setAttribute('aria-expanded','false')}"
+        # --- Sheet pilih folder (Salin/Pindah) ---
+        "var lp=document.getElementById('lembarPilihFolder'),"
+        "judulP=document.getElementById('judulPilihFolder'),"
+        "aksiAktif='',idsAktif='';"
+        "window.fsPilihFolder=function(aksi,ids){"
+        "aksiAktif=aksi;idsAktif=ids;"
+        "if(judulP)judulP.textContent="
+        "(aksi==='salin'?'Salin ke…':'Pindahkan ke…');"
+        "if(lp)lp.classList.remove('hidden')};"
+        "if(lp){"
+        "document.getElementById('daftarPilihFolder')"
+        ".addEventListener('click',function(e){"
+        "var b=e.target.closest('button[data-tujuan]');if(!b)return;"
+        "var tujuan=b.getAttribute('data-tujuan')||'';"
+        "lp.classList.add('hidden');"
+        "kirimForm('/files/aksi',{aksi:aksiAktif,ids:idsAktif,"
+        "tujuan:tujuan,induk:INDUK})});"
+        "var bp=document.getElementById('batalPilihFolder');"
+        "if(bp)bp.addEventListener('click',function(){"
+        "lp.classList.add('hidden')});"
+        "lp.addEventListener('click',function(e){"
+        "if(e.target===lp)lp.classList.add('hidden')})}"
+        # --- Sheet folder baru dari menu titik-tiga ---
+        "var lb=document.getElementById('lembarFolderBaru');"
+        "var mb=document.getElementById('fsMenuFolderBaru');"
+        "if(mb)mb.addEventListener('click',function(){tutupMenu();"
+        "if(lb)lb.classList.remove('hidden')});"
+        "var bb=document.getElementById('batalFolderBaru');"
+        "if(bb)bb.addEventListener('click',function(){"
+        "if(lb)lb.classList.add('hidden')});"
+        "if(lb)lb.addEventListener('click',function(e){"
+        "if(e.target===lb)lb.classList.add('hidden')});"
+        # --- Mode batch multi-seleksi ---
+        "var daftar=document.querySelector('.fs-list'),"
+        "bilah=document.getElementById('fsBatch'),"
+        "hitung=document.getElementById('fsBatchCount'),"
+        "ukuranEl=document.getElementById('fsBatchSize');"
+        "function fmt(n){var u=['B','KB','MB','GB','TB'],i=0;"
+        "while(n>=1024&&i<u.length-1){n/=1024;i++}"
+        "return (i===0?Math.round(n):n.toFixed(1))+' '+u[i]}"
+        "function terpilih(){var hasil=[];"
+        "if(!daftar)return hasil;"
+        "var cs=daftar.querySelectorAll('.fs-check.on');"
+        "for(var i=0;i<cs.length;i++){"
+        "var baris=cs[i].closest('.fs-row');"
+        "hasil.push({id:baris.getAttribute('data-id'),"
+        "ukuran:parseInt(baris.getAttribute('data-ukuran')||'0',10)})}"
+        "return hasil}"
+        "function segarkan(){var t=terpilih(),total=0;"
+        "for(var i=0;i<t.length;i++)total+=t[i].ukuran;"
+        "if(hitung)hitung.textContent=t.length+' dipilih';"
+        "if(ukuranEl)ukuranEl.textContent=t.length?fmt(total):''}"
+        "function keluarBatch(){if(daftar)"
+        "daftar.classList.remove('batch-on');"
+        "if(bilah)bilah.classList.add('batch-hide');"
+        "var cs=document.querySelectorAll('.fs-check.on');"
+        "for(var i=0;i<cs.length;i++)cs[i].classList.remove('on');"
+        "segarkan()}"
+        "var mp=document.getElementById('fsMenuPilih');"
+        "if(mp)mp.addEventListener('click',function(){tutupMenu();"
+        "if(!daftar)return;daftar.classList.add('batch-on');"
+        "if(bilah)bilah.classList.remove('batch-hide');segarkan()});"
+        "if(daftar)daftar.addEventListener('click',function(e){"
+        "var c=e.target.closest('.fs-check');if(!c)return;"
+        "c.classList.toggle('on');segarkan()});"
+        "function ikat(id,fn){var b=document.getElementById(id);"
+        "if(b)b.addEventListener('click',fn)}"
+        "ikat('fsBatchAll',function(){if(!daftar)return;"
+        "var cs=daftar.querySelectorAll('.fs-check');"
+        "for(var i=0;i<cs.length;i++)cs[i].classList.add('on');"
+        "segarkan()});"
+        "ikat('fsBatchCancel',keluarBatch);"
+        "ikat('fsBatchMove',function(){var t=terpilih();"
+        "if(!t.length)return;window.fsPilihFolder('pindah',"
+        "t.map(function(x){return x.id}).join(','))});"
+        "ikat('fsBatchCopy',function(){var t=terpilih();"
+        "if(!t.length)return;window.fsPilihFolder('salin',"
+        "t.map(function(x){return x.id}).join(','))});"
+        "ikat('fsBatchDelete',function(){var t=terpilih();"
+        "if(!t.length)return;"
+        "if(confirm('Pindahkan '+t.length+' item ke sampah Drive? '"
+        "+'Item masih bisa dipulihkan dari sampah.'))"
+        "kirimForm('/files/aksi',{aksi:'hapus',"
+        "ids:t.map(function(x){return x.id}).join(','),induk:INDUK})});"
+        "})();</script>"
+    )
 
 
 @app.get("/files", response_class=HTMLResponse)
@@ -2055,8 +2311,15 @@ async def file_manager(request: Request, folder: str = "", pesan: str = ""):
         )
         return halaman(
             "File Manager — Tasirin Cloud Download",
-            "".join(bagian), navigasi="files",
+            "".join(bagian), navigasi="files", menu_extra=_MENU_FS,
         )
+
+    # Daftar semua folder untuk sheet pilih tujuan Salin/Pindah;
+    # gagal memuatnya tidak menghalangi jelajah (sheet tinggal Root).
+    try:
+        semua_folder = await drive.daftar_folder()
+    except Exception:
+        semua_folder = []
 
     bagian.append(
         "<div class='page-head'>"
@@ -2131,8 +2394,15 @@ async def file_manager(request: Request, folder: str = "", pesan: str = ""):
                 f"data-ekstrak='{data_ekstrak}'>"
                 f"{_SVG_MENU_BARIS}</button>"
             )
+            ukuran_data = (
+                entri["size"] if entri["size"] is not None else 0
+            )
             potongan.append(
-                f"<div class='fs-row{' fs-dir' if entri['folder'] else ''}'>"
+                f"<div class='fs-row{' fs-dir' if entri['folder'] else ''}' "
+                f"data-id='{html.escape(entri['id'])}' "
+                f"data-ukuran='{ukuran_data}'>"
+                "<button class='fs-check' type='button' "
+                "aria-label='Pilih item'></button>"
                 f"<span class='fs-ico {kelas_ikon}'>{ikon}</span>"
                 f"<div class='fs-main'><div class='fs-name'>"
                 f"{nama_teks}</div>"
@@ -2144,6 +2414,14 @@ async def file_manager(request: Request, folder: str = "", pesan: str = ""):
         )
         bagian.append(_LEMBAR_FS)
         bagian.append(_SKRIP_FS)
+
+    # Komponen operasi berkas v0.12.0: sheet pilih folder, sheet
+    # folder baru, bilah batch, dan JS-nya — tampil di folder kosong
+    # maupun berisi (Folder baru tetap berguna di folder kosong).
+    bagian.append(_lembar_pilih_folder(semua_folder))
+    bagian.append(_lembar_folder_baru(folder_id))
+    bagian.append(_BILAH_BATCH)
+    bagian.append(_skrip_fs2(folder_id))
 
     # Job ekstrak yang sedang berjalan juga tampil di sini.
     daftar = sorted(jobs.DAFTAR.values(), key=lambda j: j.dibuat, reverse=True)
@@ -2159,7 +2437,7 @@ async def file_manager(request: Request, folder: str = "", pesan: str = ""):
         refresh = ""
     return halaman(
         "File Manager — Tasirin Cloud Download",
-        "".join(bagian), refresh, navigasi="files",
+        "".join(bagian), refresh, navigasi="files", menu_extra=_MENU_FS,
     )
 
 
@@ -2208,6 +2486,99 @@ async def files_hapus(
     except Exception as e:
         pesan = f"Gagal memindahkan ke sampah: {e}"
     return _ke_files(folder, pesan)
+
+
+@app.post("/files/folder-baru")
+async def files_folder_baru(
+    request: Request, nama: str = Form(""), induk: str = Form("")
+):
+    if not sudah_login(request):
+        return RedirectResponse("/login", status_code=303)
+    induk = induk.strip()
+    if induk and not drive.id_valid(induk):
+        induk = ""
+    # Nama disanitasi: tanpa garis miring, tidak kosong, tidak kepanjangan.
+    nama_bersih = nama.strip()
+    if (
+        not nama_bersih
+        or len(nama_bersih) > 100
+        or "/" in nama_bersih
+        or "\\" in nama_bersih
+    ):
+        return _ke_files(
+            induk,
+            "Nama folder tidak valid — pakai nama tanpa garis miring, "
+            "maksimal 100 karakter.",
+        )
+    if not drive.terhubung():
+        return _ke_files(induk, "Google Drive belum terhubung.")
+    try:
+        async with httpx.AsyncClient(timeout=30) as client:
+            token = await drive.ambil_access_token(client)
+            await drive.buat_folder(client, token, nama_bersih, induk)
+        pesan = f"Folder “{nama_bersih}” dibuat."
+    except Exception as e:
+        pesan = f"Gagal membuat folder: {e}"
+    return _ke_files(induk, pesan)
+
+
+@app.post("/files/aksi")
+async def files_aksi(
+    request: Request,
+    aksi: str = Form(...),
+    ids: str = Form(""),
+    tujuan: str = Form(""),
+    induk: str = Form(""),
+):
+    """Satu endpoint aksi berkas File Manager: salin | pindah | hapus.
+
+    Melayani aksi per berkas (sheet baris, satu ID) dan batch
+    multi-seleksi (banyak ID dipisah koma) sekaligus. Tiap ID dan ID
+    tujuan divalidasi drive.id_valid; ID tak valid dilewati. Kegagalan
+    satu item tidak menggagalkan item lain — hasil dihitung dan
+    dilaporkan lewat pesan redirect.
+    """
+    if not sudah_login(request):
+        return RedirectResponse("/login", status_code=303)
+    induk = induk.strip()
+    if induk and not drive.id_valid(induk):
+        induk = ""
+    tujuan = tujuan.strip()
+    if tujuan and not drive.id_valid(tujuan):
+        tujuan = ""
+    daftar_id = [
+        potong.strip()
+        for potong in ids.split(",")
+        if drive.id_valid(potong.strip())
+    ]
+    if aksi not in ("salin", "pindah", "hapus") or not daftar_id:
+        return _ke_files(
+            induk, "Aksi tidak valid atau tidak ada berkas terpilih."
+        )
+    if not drive.terhubung():
+        return _ke_files(induk, "Google Drive belum terhubung.")
+    berhasil = 0
+    gagal = 0
+    for fid in daftar_id:
+        try:
+            if aksi == "salin":
+                await drive.salin_berkas(fid, tujuan)
+            elif aksi == "pindah":
+                await drive.pindah_berkas(fid, tujuan)
+            else:
+                await drive.pindah_ke_sampah(fid)
+            berhasil += 1
+        except Exception:
+            gagal += 1
+    label = {
+        "salin": "disalin",
+        "pindah": "dipindahkan",
+        "hapus": "dipindahkan ke sampah",
+    }[aksi]
+    pesan = f"{berhasil} item {label}."
+    if gagal:
+        pesan += f" {gagal} item gagal diproses."
+    return _ke_files(induk, pesan)
 
 
 # ---------- Galeri video ----------

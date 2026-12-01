@@ -353,6 +353,7 @@ async def buat_folder(
         headers={"Authorization": f"Bearer {access_token}"},
     )
     resp.raise_for_status()
+    batalkan_cache_folder()
     return resp.json()["id"]
 
 
@@ -406,6 +407,63 @@ async def pindah_ke_sampah(file_id: str) -> None:
         )
         resp.raise_for_status()
     batalkan_cache_folder()
+
+
+async def salin_berkas(file_id: str, folder_tujuan: str = "") -> dict:
+    """Salin berkas/folder ke folder tujuan (POST files/{id}/copy).
+
+    folder_tujuan kosong berarti salinan dibuat di root My Drive
+    (parents tidak dikirim selain bila tujuan diisi). Mengembalikan
+    dict berkas hasil salinan dari Drive API.
+    """
+    if not id_valid(file_id):
+        raise ValueError("ID berkas tidak valid.")
+    if folder_tujuan and not id_valid(folder_tujuan):
+        raise ValueError("ID folder tujuan tidak valid.")
+    body: dict = {}
+    if folder_tujuan:
+        body["parents"] = [folder_tujuan.strip()]
+    async with httpx.AsyncClient(timeout=30) as client:
+        token = await ambil_access_token(client)
+        resp = await client.post(
+            f"{FILES_URL}/{file_id.strip()}/copy",
+            json=body,
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        resp.raise_for_status()
+        hasil = resp.json()
+    batalkan_cache_folder()
+    return hasil
+
+
+async def pindah_berkas(file_id: str, folder_baru: str = "") -> dict:
+    """Pindahkan berkas/folder ke folder lain (PATCH addParents/
+    removeParents). Parents lama diambil dari metadata berkas;
+    folder_baru kosong berarti pindah ke root My Drive ("root").
+    Mengembalikan dict berkas hasil pemindahan dari Drive API.
+    """
+    if not id_valid(file_id):
+        raise ValueError("ID berkas tidak valid.")
+    if folder_baru and not id_valid(folder_baru):
+        raise ValueError("ID folder tujuan tidak valid.")
+    info = await ambil_info_berkas(file_id)
+    lama = ",".join(info.get("parents") or [])
+    tujuan = folder_baru.strip() if folder_baru else "root"
+    async with httpx.AsyncClient(timeout=30) as client:
+        token = await ambil_access_token(client)
+        resp = await client.patch(
+            f"{FILES_URL}/{file_id.strip()}",
+            params={
+                "addParents": tujuan,
+                "removeParents": lama,
+                "fields": "id,name,parents",
+            },
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        resp.raise_for_status()
+        hasil = resp.json()
+    batalkan_cache_folder()
+    return hasil
 
 
 # ---------- Galeri video: daftar + streaming putar ----------
