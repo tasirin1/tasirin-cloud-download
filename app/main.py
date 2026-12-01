@@ -1,9 +1,10 @@
 """Tasirin Cloud Download — download manager web untuk Koyeb.
 
 Tempel URL → server mengunduh (streaming) → file diunggah ke Google Drive
-pemilik. UI Bahasa Indonesia yang STRUKTUR tampilannya meniru remote web
-Tasirin Download Manager (remote.src.html): topbar lengket .topbar/.brand,
-bilah tab bawah .tabbar/.tab, strip ringkasan .cat-strip, daftar item
+pemilik. UI Bahasa Indonesia yang tampilannya DISAMAKAN dengan remote web
+Tasirin Download Manager (remote.src.html) baris demi baris (v0.9.0):
+topbar lengket .topbar/.brand, bilah tab bawah .tabbar/.tab, strip
+kategori .cat-strip PENYARING beneran di dalam #filtersSticky, daftar item
 ul.list > li.item > .swipe-content (.item-top + .item-sub), formulir
 tambah unduhan sebagai bottom sheet .sheet/.add-sheet yang dibuka tombol
 melayang .fab, File Manager .fs-sticky/.fs-path/.fs-row/.fs-ico, dan
@@ -47,12 +48,16 @@ def sudah_login(request: Request) -> bool:
     return hmac.compare_digest(request.cookies.get("sesi", ""), _token_sesi())
 
 
-# ---------- Tampilan (struktur meniru remote.src.html Download Manager) ----------
+# ---------- Tampilan (disamakan dengan remote.src.html Download Manager) ----------
 
 GAYA = """
 <style>
-  /* Token + komponen disalin dari remote.src.html Tasirin Download
-     Manager: nama kelas dan nilai mengikuti acuan sedekat mungkin. */
+  /* Stylesheet v0.9.0: dibaca baris demi baris dari remote.src.html
+     Tasirin Download Manager dan disamakan untuk semua komponen yang
+     dipakai aplikasi ini — token (terang+gelap), topbar, chip, menu,
+     tabbar, cat-strip penyaring, daftar item, sheet, File Manager,
+     galeri, empty state, scrollbar, fokus, media query. Aturan khusus
+     aplikasi (kartu status, halaman masuk, pemutar) ditandai jelas. */
   :root{
     color-scheme:light;
     --bg:#F2F4F8; --bg-soft:#E8EEF6; --card:#ffffff; --ink:#1B1F27;
@@ -68,19 +73,15 @@ GAYA = """
     --amber:#9a5f00; --amber-bg:#fdf3e0;
     --blue-bg:#E3F0FB; --line:#E5E9F0; --field-line:#7588A6;
     --radius:16px; --radius-sm:10px;
-    --shadow-sm:0 1px 2px rgba(23,32,58,.06),0 2px 12px rgba(23,32,58,.05);
-    --shadow:0 1px 2px rgba(23,32,58,.04),0 10px 28px rgba(23,32,58,.07);
+    --shadow-sm:0 1px 2px rgba(23,32,58,.06), 0 2px 12px rgba(23,32,58,.05);
+    --shadow:0 1px 2px rgba(23,32,58,.04), 0 10px 28px rgba(23,32,58,.07);
     --shadow-lg:0 8px 28px rgba(23,32,58,.20);
     --shadow-up:0 -12px 32px rgba(23,32,58,.18);
     --topbar-bg:#fbfcfe; --tabbar-bg:#fbfcfe;
     --track:#e9edf5; --hover-soft:#e3e8f4;
+    --mm-bg:#f9f9f9; --mm-ink:#0f0f0f; --mm-muted:#606060;
+    --mm-thumb:#e5e5e5; --mm-hover:rgba(0,0,0,.06);
   }
-  /* Tema gelap mengikuti acuan PERSIS mekanismenya: BUKAN
-     @media (prefers-color-scheme) — acuan memakai atribut
-     data-theme="dark" di <html>, diatur tombol Tema (Otomatis /
-     Terang / Gelap, tersimpan di localStorage). Rupa bawaan halaman
-     adalah TERANG seperti acuan; gelap hanya tampil bila pengguna
-     memilihnya (atau memilih Otomatis dan sistemnya gelap). */
   :root[data-theme="dark"]{
     color-scheme:dark;
     --bg:#0A0F24; --bg-soft:#0D1738; --card:#141E3D; --ink:#EAF0FF;
@@ -96,520 +97,665 @@ GAYA = """
     --amber:#FFCA28; --amber-bg:#33270E;
     --blue-bg:#16265C; --line:#2A3757; --field-line:#64769F;
     --shadow-sm:0 1px 2px rgba(0,0,0,.25);
-    --shadow:0 1px 2px rgba(0,0,0,.3),0 10px 28px rgba(0,0,0,.45);
+    --shadow:0 1px 2px rgba(0,0,0,.3), 0 10px 28px rgba(0,0,0,.45);
     --shadow-lg:0 8px 28px rgba(0,0,0,.5);
     --shadow-up:0 -12px 32px rgba(0,0,0,.5);
     --topbar-bg:#0D1738; --tabbar-bg:#0D1738;
     --track:#1E2A4A; --hover-soft:#1B2748;
+    --mm-bg:#070B18; --mm-ink:#EAF0FF; --mm-muted:#93A5CC;
+    --mm-thumb:#141E3D; --mm-hover:rgba(255,255,255,.08);
   }
-  :root[data-theme="dark"] body{background:linear-gradient(180deg,
-    var(--primary-soft),var(--bg-soft) 45%,var(--bg));
-    background-attachment:fixed}
-  :root[data-theme="dark"] .pill.primary{background:#1565C0}
-  :root[data-theme="dark"] .tab.on .tab-ico{color:#212121}
+  :root[data-theme="dark"] body{
+    background:linear-gradient(180deg, var(--primary-soft),
+      var(--bg-soft) 45%, var(--bg)); background-attachment:fixed; }
+  *{ box-sizing:border-box; }
+  html{ -webkit-text-size-adjust:100%;
+    scrollbar-color:var(--line) transparent; scrollbar-width:thin; }
+  body{ font-family:-apple-system, BlinkMacSystemFont, "Segoe UI",
+    Roboto, "Helvetica Neue", Arial, sans-serif; background:var(--bg);
+    margin:0; padding:0 0 calc(60px + env(safe-area-inset-bottom, 0px));
+    color:var(--ink); font-size:14px; line-height:1.45;
+    -webkit-font-smoothing:antialiased; }
+  .topbar{ position:sticky; top:0; z-index:40; background:var(--topbar-bg);
+    border-bottom:1px solid var(--line); box-shadow:var(--shadow-sm);
+    padding-top:env(safe-area-inset-top, 0px); }
+  /* Sengaja beda dari acuan (flex-wrap:wrap): baris topbar TIDAK
+     membungkus supaya tombol titik-tiga tidak jatuh ke baris kedua
+     di kiri pada layar sempit (keluhan pengguna, diperbaiki v0.8.1);
+     merek menyusut dengan elipsis sebagai gantinya. */
+  .topbar-in{ max-width:880px; margin:0 auto; padding:12px 16px;
+    display:flex; align-items:center; gap:8px; flex-wrap:nowrap;
+    padding-left:max(16px, env(safe-area-inset-left, 0px));
+    padding-right:max(16px, env(safe-area-inset-right, 0px)); }
+  .brand{ display:flex; align-items:center; gap:10px; margin-right:auto;
+    min-width:0; cursor:pointer; text-decoration:none; color:inherit; }
+  .brand-mark{ width:34px; height:34px; flex:0 0 auto;
+    border-radius:var(--radius-sm); background:var(--grad); color:#fff;
+    display:inline-flex; align-items:center; justify-content:center;
+    box-shadow:0 3px 10px var(--grad-shadow); }
+  .brand-mark svg{ width:18px; height:18px; display:block; }
+  .brand-word{ font-weight:800; font-size:16px; line-height:1.25;
+    color:var(--ink); white-space:nowrap; overflow:hidden;
+    text-overflow:ellipsis; }
+  .brand-word small{ display:block; font-weight:500; font-size:11px;
+    opacity:.62; letter-spacing:.3px; }
+  .pill{ display:inline-flex; align-items:center; gap:6px; min-height:40px;
+    padding:10px 14px; border-radius:999px; border:1px solid var(--line);
+    background:var(--card); color:var(--ink); font-size:13px;
+    font-weight:600; cursor:pointer; transition:all .15s ease;
+    text-decoration:none; }
+  .pill:hover{ border-color:var(--primary); color:var(--primary);
+    background:var(--primary-soft); }
+  .pill.primary{ background:var(--grad); border-color:transparent;
+    color:#fff; box-shadow:0 4px 12px var(--grad-shadow); }
+  :root[data-theme="dark"] .pill.primary{ background:#1565C0; }
+  .pill.primary:hover{ filter:brightness(1.08); color:#fff; }
+  .srv-chip{ display:inline-flex; align-items:center; gap:7px;
+    min-height:32px; padding:5px 12px; border-radius:999px;
+    border:1px solid var(--line); background:var(--card);
+    font-size:12px; font-weight:700; color:var(--muted);
+    white-space:nowrap; flex:0 0 auto; }
+  .srv-chip i{ width:8px; height:8px; border-radius:50%;
+    background:var(--green); box-shadow:0 0 0 3px var(--green-bg);
+    flex:0 0 auto; }
+  .ro-chip{ display:inline-flex; align-items:center; gap:6px;
+    min-height:32px; padding:5px 12px; border-radius:999px;
+    border:1px solid var(--red-line); background:var(--red-bg);
+    color:var(--red); font-size:12px; font-weight:700;
+    white-space:nowrap; flex:0 0 auto; }
+  .ro-chip i.ro-dot{ width:8px; height:8px; border-radius:50%;
+    background:var(--red); box-shadow:0 0 0 3px var(--red-bg);
+    flex:0 0 auto; }
+  .more-wrap{ position:relative; flex:0 0 auto; }
+  .more-btn{ display:inline-flex; align-items:center;
+    justify-content:center; width:40px; height:40px; padding:0;
+    border-radius:50%; border:1px solid var(--line);
+    background:var(--card); color:var(--muted); font-size:20px;
+    line-height:1; cursor:pointer; transition:color .15s ease,
+    border-color .15s ease, background .15s ease; }
+  .more-btn:hover, .more-btn[aria-expanded="true"]{ color:var(--primary);
+    border-color:var(--primary); background:var(--primary-soft); }
+  .more-menu{ position:absolute; top:calc(100% + 8px); right:0;
+    z-index:60; min-width:200px; max-height:calc(100vh - 80px);
+    overflow-y:auto; background:var(--card); border:1px solid var(--line);
+    border-radius:14px; padding:6px; box-shadow:var(--shadow); }
+  .more-menu.hidden{ display:none; }
+  .more-menu button{ display:flex; align-items:center; gap:8px;
+    width:100%; min-height:40px; padding:8px 12px; border:0;
+    border-radius:var(--radius-sm); background:transparent;
+    color:var(--ink); font-size:13px; font-weight:600; text-align:left;
+    cursor:pointer; }
+  .more-menu button:hover{ background:var(--bg-soft); color:var(--primary); }
+  .more-menu button .btn-ico{ flex:0 0 auto; }
+  .more-menu button.on{ color:var(--primary); }
+  .menu-backdrop{ position:fixed; inset:0; z-index:59;
+    background:rgba(8,12,22,.5); backdrop-filter:blur(4px);
+    -webkit-backdrop-filter:blur(4px); opacity:0;
+    transition:opacity .2s ease; pointer-events:none; }
+  .menu-backdrop.show{ opacity:1; pointer-events:auto; }
+  .wrap{ max-width:880px; margin:10px auto 0;
+    padding:0 12px calc(76px + env(safe-area-inset-bottom, 0px)); }
+  .wrap.gal-wrap{ max-width:1200px; }
+  #filtersSticky{ position:sticky; z-index:30; background:var(--bg);
+    padding:8px 0 10px; margin:0 0 4px; }
+  :root[data-theme="dark"] #filtersSticky{ background:transparent; }
+  #filtersSticky .cat-strip{ margin-bottom:0; }
+  .cat-strip{ display:flex; align-items:stretch; gap:2px;
+    background:var(--card); border:1px solid var(--line);
+    border-radius:12px; padding:4px 5px; margin-bottom:12px;
+    box-shadow:var(--shadow); }
+  :root[data-theme="dark"] .cat-strip{
+    background:linear-gradient(180deg, rgba(255,255,255,.07),
+      rgba(255,255,255,.03)); border-color:rgba(255,255,255,.09);
+    box-shadow:none; }
+  /* Sel strip adalah tautan (render server): ketuk = saring lewat
+     ?status=, ketuk sel aktif sekali lagi = kembali ke semua. */
+  .cat-cell{ flex:1; display:flex; align-items:center; gap:7px;
+    padding:3px 6px; border:0; border-radius:9px; background:transparent;
+    color:var(--ink); cursor:pointer; text-align:left;
+    transition:all .15s ease; min-width:0; text-decoration:none; }
+  .cat-cell.on{ background:var(--bg-soft);
+    box-shadow:inset 0 0 0 1px var(--line); }
+  :root[data-theme="dark"] .cat-cell.on{ background:rgba(255,255,255,.08);
+    box-shadow:inset 0 0 0 1px rgba(255,255,255,.12); }
+  .cat-div{ width:1px; background:var(--line); margin:3px 0;
+    flex:0 0 auto; }
+  :root[data-theme="dark"] .cat-div{ background:rgba(255,255,255,.09); }
+  .cat-tile{ width:22px; height:22px; border-radius:7px; flex:0 0 auto;
+    display:inline-flex; align-items:center; justify-content:center;
+    color:#fff; }
+  .cat-tile svg{ width:12px; height:12px; display:block; }
+  .cat-tile.t-active{ background:#1565C0; }
+  .cat-tile.t-done{ background:#2E7D32; }
+  .cat-tile.t-attention{ background:#C62828; }
+  .cat-txt{ display:flex; flex-direction:column; min-width:0; }
+  .cat-num{ font-size:15px; font-weight:800; line-height:1.05; }
+  .cat-lbl{ font-size:10px; font-weight:600; color:var(--muted);
+    line-height:1.15; }
+  .cat-cell.on .cat-lbl{ color:var(--ink); }
+  form{ display:flex; flex-direction:column; gap:10px; }
+  input, select{ font-size:15px; padding:12px 12px;
+    border-radius:var(--radius-sm); border:1px solid var(--field-line);
+    background:var(--bg); color:var(--ink); width:100%;
+    transition:border-color .15s ease, box-shadow .15s ease; }
+  input:focus, select:focus{ outline:none; border-color:var(--focus);
+    box-shadow:0 0 0 3px var(--focus-ring); }
+  input::placeholder, textarea::placeholder{ color:var(--muted);
+    opacity:1; }
+  .form-row{ display:flex; gap:10px; }
+  .form-row button{ flex:1; padding:12px; border-radius:var(--radius-sm);
+    border:0; font-size:15px; font-weight:700; cursor:pointer;
+    transition:all .15s ease; }
+  .btn-main{ background:var(--primary); color:#fff;
+    box-shadow:0 2px 6px var(--grad-shadow); }
+  .btn-main:hover{ background:var(--primary-2); }
   :root[data-theme="dark"] .btn-main,
-  :root[data-theme="dark"] .btn-main:hover{color:#212121}
-  :root[data-theme="dark"] .bar>i{background:linear-gradient(90deg,
-    #42A5F5,var(--primary-2))}
-  :root[data-theme="dark"] .cat-strip{background:linear-gradient(180deg,
-    rgba(255,255,255,.07),rgba(255,255,255,.03));
-    border-color:rgba(255,255,255,.09);box-shadow:none}
-  :root[data-theme="dark"] .cat-cell.on{background:rgba(255,255,255,.08);
-    box-shadow:inset 0 0 0 1px rgba(255,255,255,.12)}
-  :root[data-theme="dark"] .fs-sticky{background:transparent}
-  :root[data-theme="dark"] .f-type{background:rgba(120,130,160,.16);
-    color:var(--muted);border-color:var(--line)}
-  :root[data-theme="dark"] .f-type.t-video{background:rgba(21,101,192,.25);
-    color:#90CAF9;border-color:rgba(21,101,192,.5)}
-  :root[data-theme="dark"] .f-type.t-audio{background:rgba(2,119,189,.22);
-    color:#4FC3F7;border-color:rgba(2,119,189,.45)}
-  :root[data-theme="dark"] .f-type.t-img{background:rgba(0,131,143,.22);
-    color:#4DD0E1;border-color:rgba(0,131,143,.45)}
-  :root[data-theme="dark"] .f-type.t-apk{background:rgba(30,136,229,.22);
-    color:#64B5F6;border-color:rgba(30,136,229,.45)}
-  :root[data-theme="dark"] .f-type.t-pdf{background:rgba(217,48,37,.2);
-    color:#ff9d97;border-color:rgba(217,48,37,.45)}
-  :root[data-theme="dark"] .f-type.t-arc{background:rgba(84,110,122,.25);
-    color:#B0BEC5;border-color:rgba(84,110,122,.5)}
-  :root[data-theme="dark"] .f-type.t-doc{background:rgba(21,101,192,.25);
-    color:#90CAF9;border-color:rgba(21,101,192,.5)}
-  :root[data-theme="dark"] .fs-ico-arc{background:rgba(84,110,122,.25);
-    color:#B0BEC5}
-  :root[data-theme="dark"] .fs-ico-pdf{background:rgba(217,48,37,.2);
-    color:#ff9d97}
-  :root[data-theme="dark"] .fs-ico-off,
-  :root[data-theme="dark"] .fs-ico-txt{background:rgba(100,113,140,.22);
-    color:#b6c2d9}
-  :root[data-theme="dark"] .fs-ico-img{background:rgba(0,131,143,.22);
-    color:#4DD0E1}
-  :root[data-theme="dark"] .fs-ico-aud{background:rgba(2,119,189,.22);
-    color:#4FC3F7}
-  :root[data-theme="dark"] .fs-ico-vid{background:rgba(21,101,192,.25);
-    color:#90CAF9}
-  :root[data-theme="dark"] .empty .ico{background:linear-gradient(135deg,
-    var(--primary-soft),var(--hover-soft))}
-  *{box-sizing:border-box}
-  html{-webkit-text-size-adjust:100%;scrollbar-color:var(--line) transparent;
-       scrollbar-width:thin}
-  body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,
-       "Helvetica Neue",Arial,sans-serif;background:var(--bg);
-       color:var(--ink);margin:0;font-size:14px;line-height:1.45;
-       -webkit-font-smoothing:antialiased}
-  ::-webkit-scrollbar{width:8px;height:8px}
-  ::-webkit-scrollbar-thumb{background:var(--line);border-radius:8px}
-  ::-webkit-scrollbar-thumb:hover{background:var(--muted)}
-  ::-webkit-scrollbar-track{background:transparent}
-  :focus-visible{outline:3px solid var(--focus);outline-offset:2px}
-  a{color:var(--primary)}
-  .hidden{display:none!important}
-  .wrap{max-width:880px;margin:10px auto 0;
-        padding:0 12px calc(76px + env(safe-area-inset-bottom,0px))}
-  h1{font-size:20px;font-weight:800;letter-spacing:-.3px;margin:14px 0 8px}
-  h2{font-size:17px;font-weight:800;letter-spacing:-.2px;margin:2px 0 10px}
-  /* ---- Topbar (acuan: .topbar/.topbar-in/.brand/.brand-mark) ---- */
-  .topbar{position:sticky;top:0;z-index:40;background:var(--topbar-bg);
-          border-bottom:1px solid var(--line);box-shadow:var(--shadow-sm);
-          padding-top:env(safe-area-inset-top,0px)}
-  .topbar-in{max-width:880px;margin:0 auto;padding:12px 16px;display:flex;
-             align-items:center;gap:8px;flex-wrap:nowrap;
-             padding-left:max(16px,env(safe-area-inset-left,0px));
-             padding-right:max(16px,env(safe-area-inset-right,0px))}
-  .brand{display:flex;align-items:center;gap:10px;margin-right:auto;
-         min-width:0;
-         cursor:pointer;text-decoration:none;color:inherit}
-  .brand-mark{width:34px;height:34px;flex:0 0 auto;
-              border-radius:var(--radius-sm);background:var(--grad);
-              color:#fff;display:inline-flex;align-items:center;
-              justify-content:center;box-shadow:0 3px 10px var(--grad-shadow)}
-  .brand-mark svg{width:18px;height:18px;display:block}
-  .brand-word{font-weight:800;font-size:16px;line-height:1.25;color:var(--ink);
-              white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .brand-word small{display:block;font-weight:500;font-size:11px;
-                    opacity:.62;letter-spacing:.3px}
-  /* Chip status di kanan topbar (acuan: .srv-chip/.ro-chip) */
-  .srv-chip{display:inline-flex;align-items:center;gap:7px;min-height:32px;
-            flex:0 0 auto;
-            padding:5px 12px;border-radius:999px;border:1px solid var(--line);
-            background:var(--card);font-size:12px;font-weight:700;
-            color:var(--muted);white-space:nowrap}
-  .srv-chip i{width:8px;height:8px;border-radius:50%;background:var(--green);
-              box-shadow:0 0 0 3px var(--green-bg);flex:0 0 auto}
-  .ro-chip{display:inline-flex;align-items:center;gap:6px;min-height:32px;
-           flex:0 0 auto;
-           padding:5px 12px;border-radius:999px;
-           border:1px solid var(--red-line);background:var(--red-bg);
-           color:var(--red);font-size:12px;font-weight:700;white-space:nowrap}
-  .ro-chip i.ro-dot{width:8px;height:8px;border-radius:50%;
-                    background:var(--red);box-shadow:0 0 0 3px var(--red-bg);
-                    flex:0 0 auto}
-  /* ---- Menu titik-tiga topbar (acuan: .more-wrap/.more-btn/.more-menu)
-     Menampung tombol Tema seperti menu "more" acuan. ---- */
-  .more-wrap{position:relative;flex:0 0 auto}
-  .more-btn{display:inline-flex;align-items:center;justify-content:center;
-            width:40px;height:40px;padding:0;border-radius:50%;
-            border:1px solid var(--line);background:var(--card);
-            color:var(--muted);font-size:20px;line-height:1;cursor:pointer;
-            transition:color .15s ease,border-color .15s ease,
-            background .15s ease}
-  .more-btn:hover,.more-btn[aria-expanded="true"]{color:var(--primary);
-            border-color:var(--primary);background:var(--primary-soft)}
-  .more-btn svg{width:18px;height:18px}
-  .more-menu{position:absolute;top:calc(100% + 8px);right:0;z-index:60;
-             min-width:200px;max-height:calc(100vh - 80px);overflow-y:auto;
-             background:var(--card);border:1px solid var(--line);
-             border-radius:14px;padding:6px;box-shadow:var(--shadow)}
-  .more-menu.hidden{display:none}
-  .more-menu button{display:flex;align-items:center;gap:8px;width:100%;
-             min-height:40px;padding:8px 12px;border:0;
-             border-radius:var(--radius-sm);background:transparent;
-             color:var(--ink);font-size:13px;font-weight:600;
-             text-align:left;cursor:pointer}
-  .more-menu button:hover{background:var(--bg-soft);color:var(--primary)}
-  .more-menu button .btn-ico{flex:0 0 auto}
-  .btn-ico{display:inline-block;width:18px;height:18px;flex:0 0 auto;
-           vertical-align:-3px}
-  .btn-ico svg{width:18px;height:18px;display:block}
-  /* ---- Tombol pill (acuan: .pill/.pill.primary) ---- */
-  .pill{display:inline-flex;align-items:center;gap:6px;min-height:40px;
-        padding:10px 14px;border-radius:999px;border:1px solid var(--line);
-        background:var(--card);color:var(--ink);font-size:13px;
-        font-weight:600;cursor:pointer;transition:all .15s ease;
-        text-decoration:none}
-  .pill:hover{border-color:var(--primary);color:var(--primary);
-              background:var(--primary-soft)}
-  .pill.primary{background:var(--grad);border-color:transparent;color:#fff;
-                box-shadow:0 4px 12px var(--grad-shadow)}
-  .pill.primary:hover{filter:brightness(1.08);color:#fff}
-  .tombol{display:inline-flex;align-items:center;gap:6px;min-height:44px;
-          padding:10px 16px;border-radius:999px;border:1px solid transparent;
-          background:var(--grad);color:#fff;font-size:13px;font-weight:600;
-          cursor:pointer;text-decoration:none;
-          box-shadow:0 4px 12px var(--grad-shadow);transition:all .15s ease}
-  .tombol:hover{filter:brightness(1.08);color:#fff}
-  /* ---- Bilah tab bawah (acuan: .tabbar/.tab/.tab-ico/.tab-lbl) ---- */
-  .tabbar{position:fixed;left:0;right:0;bottom:0;z-index:50;display:flex;
-          gap:4px;padding:5px 10px calc(6px + env(safe-area-inset-bottom,0px));
-          background:var(--tabbar-bg);border-top:1px solid var(--line);
-          box-shadow:0 -1px 8px rgba(23,32,58,.05)}
-  .tab{flex:1;display:flex;flex-direction:column;align-items:center;
-       justify-content:center;gap:2px;min-height:48px;padding:4px 4px 3px;
-       border:0;border-radius:14px;background:transparent;
-       color:var(--muted);font-size:11px;font-weight:600;line-height:1.2;
-       cursor:pointer;text-decoration:none;
-       transition:color .15s ease,background .15s ease}
-  .tab .tab-ico{font-size:15px;line-height:1;width:26px;height:26px;
-                display:inline-flex;align-items:center;justify-content:center;
-                border-radius:50%;transition:background .15s ease,
-                color .15s ease;margin-bottom:1px}
-  .tab .tab-ico svg{width:19px;height:19px}
-  .tab-lbl{display:inline-flex;align-items:center;gap:4px}
-  .tab:hover{color:var(--primary)}
-  .tab.on{color:var(--primary);background:var(--primary-soft);
-          transform:translateY(-1px);box-shadow:var(--shadow-sm)}
-  .tab.on .tab-ico{background:var(--primary);color:#fff;
-                   box-shadow:0 3px 8px var(--grad-shadow)}
-  /* ---- Strip ringkasan kategori (acuan: .cat-strip/.cat-cell) ---- */
-  .cat-strip{display:flex;align-items:stretch;gap:2px;background:var(--card);
-             border:1px solid var(--line);border-radius:12px;
-             padding:4px 5px;margin-bottom:12px;box-shadow:var(--shadow)}
-  .cat-cell{flex:1;display:flex;align-items:center;gap:7px;padding:3px 6px;
-            border-radius:9px;color:var(--ink);min-width:0}
-  .cat-div{width:1px;background:var(--line);margin:3px 0;flex:0 0 auto}
-  .cat-tile{width:22px;height:22px;border-radius:7px;flex:0 0 auto;
-            display:inline-flex;align-items:center;justify-content:center;
-            color:#fff}
-  .cat-tile svg{width:12px;height:12px;display:block}
-  .cat-tile.t-active{background:#1565C0}
-  .cat-tile.t-done{background:#2E7D32}
-  .cat-tile.t-attention{background:#C62828}
-  .cat-txt{display:flex;flex-direction:column;min-width:0}
-  .cat-num{font-size:15px;font-weight:800;line-height:1.05}
-  .cat-lbl{font-size:10px;font-weight:600;color:var(--muted);line-height:1.15}
-  /* ---- Kartu isi (peringatan/status) ---- */
-  .kartu{background:var(--card);border:1px solid var(--line);
-         border-radius:var(--radius);padding:16px;margin:12px 0;
-         box-shadow:var(--shadow)}
-  .peringatan{background:var(--amber-bg);border-color:var(--amber-line);
-              box-shadow:var(--shadow-sm)}
-  .bahaya{background:var(--red-bg);border-color:var(--red-line);
-          box-shadow:var(--shadow-sm)}
-  .info{background:var(--primary-soft);border-color:var(--primary-line);
-        box-shadow:var(--shadow-sm)}
-  /* ---- Formulir (acuan: input/select/.form-row/.btn-main/.btn-ghost) ---- */
-  form{display:flex;flex-direction:column;gap:10px}
-  form.inline{display:inline}
-  label{display:block;font-weight:600;margin:2px 0 0}
-  input,select{font-size:15px;padding:12px;border-radius:var(--radius-sm);
-    border:1px solid var(--field-line);background:var(--bg);
-    color:var(--ink);width:100%;
-    transition:border-color .15s ease,box-shadow .15s ease}
-  input:focus,select:focus{outline:none;border-color:var(--focus);
-    box-shadow:0 0 0 3px var(--focus-ring)}
-  input::placeholder{color:var(--muted);opacity:1}
-  .form-row{display:flex;gap:10px}
-  .form-row button{flex:1;padding:12px;border-radius:var(--radius-sm);
-    border:0;font-size:15px;font-weight:700;cursor:pointer;
-    transition:all .15s ease;min-height:48px}
-  .btn-main{background:var(--primary);color:#fff;
-            box-shadow:0 2px 6px var(--grad-shadow)}
-  .btn-main:hover{background:var(--primary-2)}
-  .btn-ghost{background:var(--bg-soft);color:var(--ink);
-             border:1px solid var(--line)!important}
-  .btn-ghost:hover{background:var(--hover-soft)}
-  /* ---- Lencana status (acuan: .badge/.b-*) ---- */
-  .badge{display:inline-block;padding:2px 10px;border-radius:999px;
-         font-size:11px;font-weight:700}
-  .b-done{background:var(--green-bg);color:var(--green);
-          border:1px solid var(--green-line)}
-  .b-active{background:var(--blue-bg);color:var(--primary);
-            border:1px solid var(--primary-line)}
-  .b-paused{background:var(--amber-bg);color:var(--amber);
-            border:1px solid var(--amber-line)}
-  .b-fail{background:var(--red-bg);color:var(--red);
-          border:1px solid var(--red-line)}
-  /* ---- Daftar item (acuan: ul.list/li.item/.swipe-content) ---- */
-  ul.list{list-style:none;margin:0;padding:0;display:flex;
-          flex-direction:column;gap:5px}
-  li.item{position:relative;overflow:hidden;border-radius:var(--radius)}
-  li.item .swipe-content{position:relative;z-index:1;background:var(--card);
-    border:1px solid var(--line);border-left:3px solid transparent;
-    border-radius:var(--radius);padding:7px 10px}
-  li.item.st-active .swipe-content{border-left-color:var(--primary)}
-  li.item.st-done .swipe-content{border-left-color:var(--green)}
-  li.item.st-fail .swipe-content{border-left-color:var(--red)}
-  li.item.st-paused .swipe-content{border-left-color:var(--amber)}
-  .item-top{display:flex;align-items:flex-start;gap:8px}
-  .icon{flex:0 0 36px;height:36px;border-radius:var(--radius-sm);
-        display:flex;align-items:center;justify-content:center;
-        font-size:24px;background:transparent}
-  .item-body{flex:1;min-width:0}
-  .name{font-weight:700;font-size:14px;display:flex;align-items:flex-start}
-  .name-txt{display:-webkit-box;-webkit-line-clamp:2;
-            -webkit-box-orient:vertical;overflow:hidden;
-            word-break:break-all;min-width:0}
-  .f-type{display:inline-block;margin-left:8px;padding:2px 7px;
-          border-radius:6px;font-size:10px;font-weight:800;
-          letter-spacing:.4px;vertical-align:2px;background:var(--bg-soft);
-          color:var(--muted);border:1px solid var(--line);line-height:1.5;
-          flex:0 0 auto}
-  .f-type.t-video{background:#e8eefc;color:#0D47A1;border-color:#b9cff5}
-  .f-type.t-audio{background:#e1f5fe;color:#026DA5;border-color:#a5d8f5}
-  .f-type.t-img{background:#e0f7fa;color:#00707C;border-color:#a7d8de}
-  .f-type.t-apk{background:#e3f0fb;color:#1565C0;border-color:#a9c6f5}
-  .f-type.t-pdf{background:#fdecea;color:#C62828;border-color:#f2b5b2}
-  .f-type.t-arc{background:#eceff1;color:#546E7A;border-color:#c3ced6}
-  .f-type.t-doc{background:#eaf1ff;color:#1565C0;border-color:#b3c7ff}
-  .item-sub{padding-left:46px}
-  .meta{display:flex;flex-wrap:wrap;align-items:center;gap:6px;
-        font-size:12px;color:var(--muted);margin-top:1px;
-        font-variant-numeric:tabular-nums;word-break:break-word}
-  .err{color:var(--red);margin-top:2px;font-size:12px;word-break:break-word}
-  .err-text{font-weight:600}
-  .err-actions{margin-top:2px}
-  .item-retry{display:inline-flex;align-items:center;justify-content:center;
-    gap:3px;min-height:40px;padding:6px 14px;border-radius:999px;
-    border:1px solid var(--line);background:var(--card);
-    color:var(--primary);font-size:12px;font-weight:700;cursor:pointer;
-    transition:all .15s ease;vertical-align:middle;text-decoration:none}
-  .item-retry:hover{border-color:var(--primary);
-                    background:var(--primary-soft)}
-  .bar-wrap{display:flex;align-items:center;gap:6px;margin-top:2px}
-  .bar{height:3px;flex:1;background:var(--track);position:relative;
-       border-radius:999px;overflow:hidden}
-  .bar>i{display:block;height:100%;border-radius:999px;
-         background:linear-gradient(90deg,#64B5F6,var(--primary));
-         transition:width .6s cubic-bezier(.4,0,.2,1)}
-  .bar>i.done{background:var(--green)}
-  .bar-pct{flex:0 0 auto;min-width:38px;text-align:right;font-size:12px;
-           font-weight:700;color:var(--primary);
-           font-variant-numeric:tabular-nums}
-  /* ---- Bottom sheet formulir (acuan: .sheet/.sheet-box/.add-sheet) ---- */
-  .sheet{position:fixed;inset:0;z-index:85;background:rgba(8,12,22,.5);
-         backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);
-         display:flex;align-items:flex-end;justify-content:center}
-  .sheet-box{width:100%;max-width:560px;background:var(--card);
-    border:1px solid var(--line);border-radius:18px 18px 0 0;
-    padding:12px 14px calc(14px + env(safe-area-inset-bottom,0px));
-    box-shadow:var(--shadow-up);max-height:88vh;max-height:88dvh;
-    overflow-y:auto}
-  .sheet:not(.hidden){animation:sheetFade .18s ease}
-  .sheet:not(.hidden) .sheet-box{animation:sheetUp .24s cubic-bezier(.2,.7,.3,1)}
-  @keyframes sheetFade{from{opacity:0}to{opacity:1}}
-  @keyframes sheetUp{from{opacity:0;transform:translateY(18px)}
-                     to{opacity:1;transform:none}}
-  .add-sheet{gap:10px;padding:16px 16px calc(16px + env(safe-area-inset-bottom,0px));
-    max-height:84vh;overflow-y:auto}
-  .add-title-row{display:flex;align-items:center;gap:10px;padding:0 0 12px}
-  .add-title-ico{width:36px;height:36px;border-radius:var(--radius-sm);
-    background:var(--primary-soft);color:var(--primary);display:flex;
-    align-items:center;justify-content:center;flex:0 0 auto}
-  .add-title-ico svg{width:20px;height:20px}
-  .add-sheet .sheet-title{padding:0;margin:0}
-  .sheet-title{font-size:13px;font-weight:700;color:var(--muted);
-    padding:6px 8px 10px;word-break:break-word}
-  .sheet-close{width:40px;height:40px;margin-left:auto;padding:0;
-    border-radius:50%;border:1px solid var(--line);background:var(--bg);
-    color:var(--muted);font-size:15px;line-height:1;cursor:pointer;
-    display:inline-flex;align-items:center;justify-content:center;
-    flex:0 0 auto;transition:color .15s ease,border-color .15s ease,
-    background .15s ease}
-  .sheet-close:hover{color:var(--red);border-color:var(--red);
-                     background:var(--red-bg)}
-  .sheet-close svg{width:15px;height:15px}
-  @media (min-width:601px){
-    .sheet{align-items:center;padding:22px}
-    .sheet-box{max-width:400px;border-radius:18px}
-    .add-sheet{max-width:520px}
-  }
-  /* ---- Tombol melayang (acuan: .fab) ---- */
-  .fab{display:flex;position:fixed;right:18px;
-       bottom:calc(66px + env(safe-area-inset-bottom,0px));z-index:55;
-       width:44px;height:44px;border-radius:50%;border:0;
-       background:var(--grad);color:#fff;font-size:24px;font-weight:600;
-       box-shadow:0 4px 14px var(--grad-shadow);cursor:pointer;
-       align-items:center;justify-content:center;
-       transition:transform .15s ease,box-shadow .15s ease}
-  .fab:hover{filter:brightness(1.08);box-shadow:0 6px 18px var(--grad-shadow)}
-  .fab:active{transform:scale(.92)}
-  .fab svg{width:24px;height:24px;display:block}
-  /* ---- Keadaan kosong (acuan: .empty) ---- */
-  .empty{padding:36px 16px;text-align:center;color:var(--muted);
-         display:flex;flex-direction:column;align-items:center}
-  .empty .ico{position:relative;width:88px;height:88px;margin:0 auto;
-    border-radius:28px;background:var(--primary-soft);
-    border:1px solid var(--line);display:flex;align-items:center;
-    justify-content:center;box-shadow:var(--shadow-lg)}
-  .empty .ico::after{content:"";position:absolute;inset:-9px;
-    border-radius:34px;border:1.5px dashed var(--primary-line)}
-  .empty .ico svg{width:40px;height:40px;color:var(--primary)}
-  .empty .t{font-weight:800;color:var(--ink);font-size:17px;margin-top:20px;
-            letter-spacing:-.2px}
-  .empty .s{font-size:14px;margin-top:6px;max-width:320px;line-height:1.55}
-  .empty .cta{margin-top:20px}
-  .empty .cta .pill{min-width:168px;justify-content:center}
-  /* ---- Kepala halaman (acuan: .page-head/.count) ---- */
-  .page-head{display:flex;align-items:center;justify-content:space-between;
-             gap:10px;padding:2px 0 10px}
-  .page-head .count{font-size:13px;color:var(--ink);white-space:nowrap}
-  /* ---- File Manager (acuan: .fs-sticky/.fs-path/.fs-row/.fs-ico) ---- */
-  .fs-sticky{position:sticky;top:0;z-index:25;background:var(--bg);
-             padding:6px 0 8px;margin:-6px 0 2px}
-  .fs-pathrow{display:flex;align-items:center;gap:8px;margin-bottom:6px}
-  .fs-path{flex:1;min-width:0;display:flex;flex-wrap:nowrap;
-    align-items:center;gap:4px;font-size:12px;color:var(--muted);
-    background:var(--card);border:1px solid var(--line);
-    border-radius:var(--radius-sm);padding:4px 8px;margin-bottom:6px;
-    overflow-x:auto;scrollbar-width:none}
-  .fs-pathrow .fs-path{margin-bottom:0}
-  .fs-path::-webkit-scrollbar{display:none}
-  .fs-crumb{display:inline-flex;align-items:center;min-height:44px;
-    padding:4px 8px;border-radius:999px;background:var(--bg-soft);
-    border:1px solid var(--line);font-weight:600;font-size:12px;
-    color:var(--muted);cursor:pointer;white-space:nowrap;
-    text-decoration:none;flex:0 0 auto}
-  .fs-crumb:hover{color:var(--primary);border-color:var(--primary)}
-  .fs-crumb.on{background:var(--primary-soft);color:var(--primary);
-               cursor:default}
-  .fs-crumb-sep{color:var(--muted);opacity:.55;padding:0 1px;font-size:10px;
-                flex:0 0 auto}
-  .fs-list{display:flex;flex-direction:column;gap:6px}
-  .fs-row{display:flex;flex-wrap:nowrap;align-items:center;gap:10px;
-    background:var(--card);border:1px solid var(--line);
-    border-radius:var(--radius);padding:8px 11px;
-    transition:border-color .15s ease,box-shadow .15s ease}
-  .fs-row:hover{box-shadow:var(--shadow-sm)}
-  .fs-row.fs-dir:hover{border-color:var(--primary)}
-  .fs-row .fs-main{flex:1 1 0;min-width:0;overflow:hidden}
-  .fs-row .fs-name{font-weight:700;font-size:13px;line-height:1.35;
-    display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;
-    overflow:hidden;overflow-wrap:anywhere}
-  .fs-row .fs-name a{color:inherit;text-decoration:none}
-  .fs-row .fs-name a:hover{color:var(--primary)}
-  .fs-row .fs-meta{font-size:12px;color:var(--muted);margin-top:1px;
-    white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .fs-ico{flex:0 0 38px;height:38px;border-radius:var(--radius-sm);
-    display:inline-flex;align-items:center;justify-content:center;
-    font-size:18px;background:var(--bg-soft);border:1px solid var(--line)}
-  .fs-ico-dir{background:var(--blue-bg);color:var(--primary);
-              border-color:transparent}
-  .fs-ico-arc{background:#eceff1;color:#546E7A;border-color:transparent}
-  .fs-ico-pdf{background:#fdeceb;color:#C62828;border-color:transparent}
-  .fs-ico-off{background:#eef1f8;color:#64718c;border-color:transparent}
-  .fs-ico-img{background:#e0f7fa;color:#00838F;border-color:transparent}
-  .fs-ico-aud{background:#e1f5fe;color:#0277BD;border-color:transparent}
-  .fs-ico-vid{background:#e8eefc;color:#1565C0;border-color:transparent}
-  .fs-ico-txt{background:#eef1f8;color:#64718c;border-color:transparent}
-  /* Tombol aksi bulat di kanan baris (acuan: .fs-more-btn/.item-menu-btn) */
-  .fs-more-btn{display:inline-flex;align-items:center;justify-content:center;
-    flex:0 0 auto;width:44px;height:44px;padding:0;border-radius:50%;
-    border:1px solid var(--line);background:var(--card);color:var(--muted);
-    font-size:16px;line-height:1;cursor:pointer;align-self:center;
+  :root[data-theme="dark"] .btn-main:hover{ color:#212121; }
+  .btn-ghost{ background:var(--bg-soft); color:var(--ink);
+    border:1px solid var(--line) !important; }
+  .btn-ghost:hover{ background:var(--hover-soft); }
+  .badge{ display:inline-block; padding:2px 10px; border-radius:999px;
+    font-size:11px; font-weight:700; }
+  .b-done{ background:var(--green-bg); color:var(--green);
+    border:1px solid var(--green-line); }
+  .b-active{ background:var(--blue-bg); color:var(--primary);
+    border:1px solid var(--primary-line); }
+  .b-paused{ background:var(--amber-bg); color:var(--amber);
+    border:1px solid var(--amber-line); }
+  .b-fail{ background:var(--red-bg); color:var(--red);
+    border:1px solid var(--red-line); }
+  ul.list{ list-style:none; margin:0; padding:0; display:flex;
+    flex-direction:column; gap:5px; }
+  li.item{ position:relative; overflow:hidden;
+    border-radius:var(--radius); touch-action:pan-y;
+    content-visibility:auto; contain-intrinsic-size:auto 78px; }
+  li.item.st-active .swipe-content{ border-left-color:var(--primary); }
+  li.item.st-done .swipe-content{ border-left-color:var(--green); }
+  li.item.st-fail .swipe-content{ border-left-color:var(--red); }
+  li.item.st-paused .swipe-content{ border-left-color:var(--amber); }
+  li.item .swipe-content{ position:relative; z-index:1;
+    background:var(--card); border:1px solid var(--line);
+    border-left:3px solid transparent; border-radius:var(--radius);
+    padding:7px 10px; transition:transform .28s cubic-bezier(.2,.7,.3,1); }
+  .item-top{ display:flex; align-items:flex-start; gap:8px; }
+  .icon{ flex:0 0 36px; height:36px; border-radius:var(--radius-sm);
+    display:flex; align-items:center; justify-content:center;
+    font-size:24px; background:transparent; }
+  .icon svg{ width:30px; height:30px; }
+  .item-body{ flex:1; min-width:0; }
+  .name{ font-weight:700; font-size:14px; display:flex;
+    align-items:flex-start; }
+  .name-txt{ display:-webkit-box; -webkit-line-clamp:2;
+    -webkit-box-orient:vertical; overflow:hidden; word-break:break-all;
+    min-width:0; }
+  .name .f-type{ flex:0 0 auto; }
+  .f-type{ display:inline-block; margin-left:8px; padding:2px 7px;
+    border-radius:6px; font-size:10px; font-weight:800;
+    letter-spacing:.4px; vertical-align:2px; background:var(--bg-soft);
+    color:var(--muted); border:1px solid var(--line); line-height:1.5; }
+  .f-type.t-video{ background:#e8eefc; color:#0D47A1;
+    border-color:#b9cff5; }
+  .f-type.t-audio{ background:#e1f5fe; color:#026DA5;
+    border-color:#a5d8f5; }
+  .f-type.t-img{ background:#e0f7fa; color:#00707C;
+    border-color:#a7d8de; }
+  .f-type.t-apk{ background:#e3f0fb; color:#1565C0;
+    border-color:#a9c6f5; }
+  .f-type.t-pdf{ background:#fdecea; color:#C62828;
+    border-color:#f2b5b2; }
+  .f-type.t-arc{ background:#eceff1; color:#546E7A;
+    border-color:#c3ced6; }
+  .f-type.t-doc{ background:#eaf1ff; color:#1565C0;
+    border-color:#b3c7ff; }
+  :root[data-theme="dark"] .f-type{ background:rgba(120,130,160,.16);
+    color:var(--muted); border-color:var(--line); }
+  :root[data-theme="dark"] .f-type.t-video{
+    background:rgba(21,101,192,.25); color:#90CAF9;
+    border-color:rgba(21,101,192,.5); }
+  :root[data-theme="dark"] .f-type.t-audio{
+    background:rgba(2,119,189,.22); color:#4FC3F7;
+    border-color:rgba(2,119,189,.45); }
+  :root[data-theme="dark"] .f-type.t-img{
+    background:rgba(0,131,143,.22); color:#4DD0E1;
+    border-color:rgba(0,131,143,.45); }
+  :root[data-theme="dark"] .f-type.t-apk{
+    background:rgba(30,136,229,.22); color:#64B5F6;
+    border-color:rgba(30,136,229,.45); }
+  :root[data-theme="dark"] .f-type.t-pdf{
+    background:rgba(217,48,37,.2); color:#ff9d97;
+    border-color:rgba(217,48,37,.45); }
+  :root[data-theme="dark"] .f-type.t-arc{
+    background:rgba(84,110,122,.25); color:#B0BEC5;
+    border-color:rgba(84,110,122,.5); }
+  :root[data-theme="dark"] .f-type.t-doc{
+    background:rgba(21,101,192,.25); color:#90CAF9;
+    border-color:rgba(21,101,192,.5); }
+  .meta{ display:flex; flex-wrap:wrap; align-items:center; gap:6px;
+    font-size:12px; color:var(--muted); margin-top:1px;
+    font-variant-numeric:tabular-nums; }
+  .err{ color:var(--red); margin-top:2px; font-size:12px;
+    word-break:break-word; }
+  .err-text{ font-weight:600; }
+  .err-actions{ margin-top:2px; }
+  .item-retry{ display:inline-flex; align-items:center;
+    justify-content:center; gap:3px; min-height:40px; padding:6px 14px;
+    border-radius:999px; border:1px solid var(--line);
+    background:var(--card); color:var(--primary); font-size:12px;
+    font-weight:700; cursor:pointer; transition:all .15s ease;
+    vertical-align:middle; text-decoration:none; }
+  .item-retry:hover{ border-color:var(--primary);
+    background:var(--primary-soft); }
+  .item-retry .btn-ico{ width:13px; height:13px; margin-right:1px;
+    vertical-align:-2px; }
+  .bar-wrap{ display:flex; align-items:center; gap:6px; margin-top:2px; }
+  .bar{ height:3px; flex:1; background:var(--track); position:relative;
+    border-radius:999px; overflow:hidden; }
+  .bar-pct{ flex:0 0 auto; min-width:38px; text-align:right;
+    font-size:12px; font-weight:700; color:var(--primary);
+    font-variant-numeric:tabular-nums; }
+  .fill{ height:100%;
+    background:linear-gradient(90deg, #64B5F6, var(--primary));
+    width:0; border-radius:999px;
+    transition:width .6s cubic-bezier(.4,0,.2,1); position:relative;
+    overflow:hidden; }
+  .fill.done{ background:var(--green); }
+  .bar.downloading .fill{
+    background:linear-gradient(90deg, #42A5F5, var(--primary), #0D47A1); }
+  :root[data-theme="dark"] .bar.downloading .fill{
+    background:linear-gradient(90deg, #42A5F5, var(--primary-2)); }
+  .item-sub{ padding-left:46px; }
+  .item-menu-btn, .fs-more-btn{ display:inline-flex; align-items:center;
+    justify-content:center; flex:0 0 auto; width:44px; height:44px;
+    padding:0; border-radius:50%; border:1px solid var(--line);
+    background:var(--card); color:var(--muted); font-size:16px;
+    line-height:1; cursor:pointer; align-self:center;
+    transition:color .15s ease, border-color .15s ease,
+    background .15s ease; }
+  .item-menu-btn:hover, .fs-more-btn:hover{ color:var(--primary);
+    border-color:var(--primary); background:var(--primary-soft); }
+  .fs-row .fs-more-btn{ width:44px; height:44px; }
+  .fs-stream-btn{ display:inline-flex; align-items:center;
+    justify-content:center; flex:0 0 auto; width:44px; height:44px;
+    padding:0; border-radius:50%; border:1px solid var(--line);
+    background:var(--card); color:var(--muted); font-size:15px;
+    line-height:1; cursor:pointer; align-self:center;
     text-decoration:none;
-    transition:color .15s ease,border-color .15s ease,background .15s ease}
-  .fs-more-btn:hover{color:var(--primary);border-color:var(--primary);
-                     background:var(--primary-soft)}
-  .fs-more-btn.bahaya:hover{color:var(--red);border-color:var(--red);
-                            background:var(--red-bg)}
-  .kecil{font-size:12px;color:var(--muted)}
-  code{background:var(--bg-soft);padding:1px 5px;border-radius:6px;
-       word-break:break-all}
-  .gagal{color:var(--red)}.selesai{color:var(--green)}
-  button:active:not(:disabled),.pill:active,.tab:active{transform:scale(.97)}
-  .fs-row:active{transform:scale(.985)}
-  /* ---- Galeri video (acuan: .gal-toolbar/.gal-grid/.gal-cell/
-     .gal-thumb/.gal-info — kelas dan nilai disalin dari acuan) ---- */
-  .wrap.gal-wrap{max-width:1200px}
-  @media (min-width:1400px){
-    .wrap,.topbar-in{max-width:1200px}
+    transition:color .15s ease, border-color .15s ease,
+    background .15s ease; }
+  .fs-stream-btn:hover{ color:var(--primary);
+    border-color:var(--primary); background:var(--primary-soft); }
+  .gal-toolbar{ display:flex; flex-wrap:wrap; align-items:center;
+    gap:10px; margin-bottom:8px; transition:gap .2s ease; }
+  .gal-toolbar h2{ margin:0; font-size:17px; font-weight:800;
+    letter-spacing:-.2px; }
+  .page-head{ display:flex; align-items:center;
+    justify-content:space-between; gap:10px; padding:2px 0 10px;
+    transition:padding .2s ease; }
+  .page-head h2{ margin:0; font-size:18px; font-weight:800;
+    letter-spacing:-.3px; }
+  .page-sub{ display:block; font-size:12px; font-weight:500;
+    color:var(--muted); margin-top:1px; }
+  .gal-toolbar .count{ font-size:12px; color:var(--muted);
+    margin-left:8px; }
+  :focus-visible{ outline:3px solid var(--focus); outline-offset:2px; }
+  .item:focus-visible, .fs-row:focus-visible,
+  .fs-root:focus-visible, .gal-cell:focus-visible{
+    outline:3px solid var(--focus); outline-offset:2px; }
+  .item:focus-visible, .fs-row:focus-visible, .gal-cell:focus-visible{
+    border-radius:var(--radius); }
+  .fs-root:focus-visible{ border-radius:12px; }
+  .tabbar{ position:fixed; left:0; right:0; bottom:0; z-index:50;
+    display:flex; gap:4px;
+    padding:5px 10px calc(6px + env(safe-area-inset-bottom, 0px));
+    background:var(--tabbar-bg); border-top:1px solid var(--line);
+    box-shadow:0 -1px 8px rgba(23,32,58,.05);
+    transition:transform .25s ease, visibility 0s; }
+  .tab{ flex:1; display:flex; flex-direction:column; align-items:center;
+    justify-content:center; gap:2px; min-height:40px; padding:4px 4px 3px;
+    border:0; border-radius:14px; background:transparent;
+    color:var(--muted); font-size:11px; font-weight:600; line-height:1.2;
+    cursor:pointer; text-decoration:none;
+    transition:color .15s ease, background .15s ease; }
+  .tab .tab-ico{ font-size:15px; line-height:1; width:26px; height:26px;
+    display:inline-flex; align-items:center; justify-content:center;
+    border-radius:50%; transition:background .15s ease, color .15s ease;
+    margin-bottom:1px; }
+  .tab-lbl{ display:inline-flex; align-items:center; gap:4px; }
+  .tab:hover{ color:var(--primary); }
+  .tab.on{ color:var(--primary); background:var(--primary-soft);
+    transform:translateY(-1px); box-shadow:var(--shadow-sm); }
+  .tab.on .tab-ico{ background:var(--primary); color:#fff;
+    box-shadow:0 3px 8px var(--grad-shadow); }
+  :root[data-theme="dark"] .tab.on .tab-ico{ color:#212121; }
+  .gal-cell{ display:flex; flex-direction:column; background:var(--card);
+    border:1px solid var(--line); border-radius:var(--radius);
+    overflow:hidden; cursor:pointer; text-decoration:none; color:inherit;
+    transition:transform .18s ease, box-shadow .18s ease, opacity .18s ease;
+    content-visibility:auto; contain:layout style paint;
+    contain-intrinsic-size:auto 230px; }
+  @media (hover:hover) and (pointer:fine){
+    .gal-cell:hover{ box-shadow:var(--shadow-sm); }
+    .gal-cell:hover .gal-play span{ transform:scale(1.08); }
   }
-  .gal-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;
-               margin-bottom:8px}
-  .gal-toolbar h2{margin:0;font-size:17px;font-weight:800;
-                  letter-spacing:-.2px}
-  .page-sub{display:block;font-size:12px;font-weight:500;
-            color:var(--muted);margin-top:1px}
-  .gal-toolbar .count{font-size:12px;color:var(--muted);margin-left:8px}
-  .gal-saring{display:flex;gap:8px;align-items:center;margin:4px 0 12px}
-  .gal-saring select{flex:1;width:auto}
-  .gal-saring button{flex:0 0 auto}
-  .gal-grid{display:grid;grid-template-columns:repeat(auto-fill,
-            minmax(150px,1fr));gap:10px 8px;grid-auto-flow:dense}
-  .gal-grid>.empty{grid-column:1 / -1}
+  .gal-thumb{ position:relative; padding-top:56.25%;
+    background:var(--bg-soft); overflow:hidden; }
+  .gal-thumb::after{ content:""; position:absolute; left:0; right:0;
+    bottom:0; height:46px;
+    background:linear-gradient(180deg, transparent, rgba(0,0,0,.5));
+    pointer-events:none; z-index:2; }
+  .gal-thumb .ext{ position:absolute; left:8px; top:8px;
+    padding:3px 8px; border-radius:7px; background:rgba(10,14,26,.82);
+    color:#fff; font-size:10px; font-weight:700; text-transform:uppercase;
+    letter-spacing:.5px; border:1px solid rgba(255,255,255,.14); }
+  .gal-thumb .gal-play{ position:absolute; inset:0; z-index:1;
+    display:flex; align-items:center; justify-content:center;
+    background:rgba(0,0,0,.14); }
+  .gal-thumb .gal-play span{ width:46px; height:46px; border-radius:50%;
+    background:rgba(255,255,255,.92); box-shadow:var(--shadow-lg);
+    display:flex; align-items:center; justify-content:center;
+    transition:transform .18s ease, background .18s ease; }
+  .gal-thumb .gal-play span::before{ content:""; width:0; height:0;
+    margin-left:3px; border-top:8px solid transparent;
+    border-bottom:8px solid transparent;
+    border-left:12px solid var(--primary); }
+  .gal-info{ padding:12px 12px 12px; }
+  .gal-info .n{ font-size:13px; font-weight:600; color:var(--ink);
+    line-height:1.35; min-height:2.7em; display:-webkit-box;
+    -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;
+    overflow-wrap:anywhere; }
+  .gal-meta-row{ display:flex; align-items:center;
+    justify-content:space-between; gap:6px; margin-top:5px; }
+  .gal-size{ font-size:11px; color:var(--muted); white-space:nowrap;
+    overflow:hidden; text-overflow:ellipsis; }
+  .fs-sticky{ position:sticky; top:0; z-index:25; background:var(--bg);
+    padding:6px 0 8px; margin:-6px 0 2px; }
+  :root[data-theme="dark"] .fs-sticky{ background:transparent; }
+  .fs-path{ display:flex; flex-wrap:nowrap; align-items:center; gap:4px;
+    font-size:12px; color:var(--muted); background:var(--card);
+    border:1px solid var(--line); border-radius:var(--radius-sm);
+    padding:4px 8px; margin-bottom:6px; overflow-x:auto;
+    scrollbar-width:none; }
+  .fs-pathrow{ display:flex; align-items:center; gap:8px;
+    margin-bottom:6px; }
+  .fs-pathrow .fs-path{ flex:1; min-width:0; margin-bottom:0; }
+  .fs-path::-webkit-scrollbar{ display:none; }
+  .fs-crumb{ display:inline-flex; align-items:center; min-height:28px;
+    padding:4px 8px; border-radius:999px; background:var(--bg-soft);
+    border:1px solid var(--line); font-weight:600; font-size:12px;
+    font-family:inherit; color:var(--muted); cursor:pointer;
+    white-space:nowrap; text-decoration:none; }
+  .fs-crumb:hover{ color:var(--primary); border-color:var(--primary); }
+  .fs-crumb.on{ background:var(--primary-soft); color:var(--primary);
+    cursor:default; }
+  .fs-crumb-sep{ color:var(--muted); opacity:.55; padding:0 1px;
+    font-size:10px; }
+  .fs-crumb, .fs-crumb-sep{ flex:0 0 auto; }
+  .fs-list{ display:flex; flex-direction:column; gap:6px; }
+  .fs-row{ display:flex; flex-wrap:nowrap; align-items:center; gap:10px;
+    background:var(--card); border:1px solid var(--line);
+    border-radius:var(--radius); padding:8px 11px;
+    transition:border-color .15s ease, box-shadow .15s ease; }
+  .fs-row:hover{ box-shadow:var(--shadow-sm); }
+  .fs-row.fs-dir{ cursor:pointer; }
+  .fs-row.fs-dir:hover{ border-color:var(--primary); }
+  .fs-row .fs-main{ flex:1 1 0; min-width:0; overflow:hidden; }
+  .fs-row .fs-name{ font-weight:700; font-size:13px; line-height:1.35;
+    display:-webkit-box; -webkit-line-clamp:2;
+    -webkit-box-orient:vertical; overflow:hidden;
+    overflow-wrap:anywhere; }
+  .fs-row .fs-meta{ font-size:12px; color:var(--muted); margin-top:1px;
+    white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .fs-ico{ flex:0 0 38px; height:38px; border-radius:var(--radius-sm);
+    display:inline-flex; align-items:center; justify-content:center;
+    font-size:18px; background:var(--bg-soft);
+    border:1px solid var(--line); }
+  .fs-ico svg{ width:19px; height:19px; display:block; }
+  .fs-ico.fs-ico-apk svg{ width:26px; height:26px; }
+  .fs-ico.fs-ico-dir{ background:var(--blue-bg); color:var(--primary);
+    border-color:transparent; }
+  .fs-ico.fs-ico-apk{ background:transparent; border-color:transparent; }
+  .fs-ico.fs-ico-arc{ background:#eceff1; color:#546E7A;
+    border-color:transparent; }
+  .fs-ico.fs-ico-pdf{ background:#fdeceb; color:#C62828;
+    border-color:transparent; }
+  .fs-ico.fs-ico-off{ background:#eef1f8; color:#64718c;
+    border-color:transparent; }
+  .fs-ico.fs-ico-img{ background:#e0f7fa; color:#00838F;
+    border-color:transparent; }
+  .fs-ico.fs-ico-aud{ background:#e1f5fe; color:#0277BD;
+    border-color:transparent; }
+  .fs-ico.fs-ico-vid{ background:#e8eefc; color:#1565C0;
+    border-color:transparent; }
+  .fs-ico.fs-ico-txt{ background:#eef1f8; color:#64718c;
+    border-color:transparent; }
+  :root[data-theme="dark"] .fs-ico.fs-ico-apk{ background:transparent; }
+  :root[data-theme="dark"] .fs-ico.fs-ico-arc{
+    background:rgba(84,110,122,.25); color:#B0BEC5; }
+  :root[data-theme="dark"] .fs-ico.fs-ico-pdf{
+    background:rgba(217,48,37,.2); color:#ff9d97; }
+  :root[data-theme="dark"] .fs-ico.fs-ico-off{
+    background:rgba(100,113,140,.22); color:#b6c2d9; }
+  :root[data-theme="dark"] .fs-ico.fs-ico-img{
+    background:rgba(0,131,143,.22); color:#4DD0E1; }
+  :root[data-theme="dark"] .fs-ico.fs-ico-aud{
+    background:rgba(2,119,189,.22); color:#4FC3F7; }
+  :root[data-theme="dark"] .fs-ico.fs-ico-vid{
+    background:rgba(21,101,192,.25); color:#90CAF9; }
+  :root[data-theme="dark"] .fs-ico.fs-ico-txt{
+    background:rgba(100,113,140,.22); color:#b6c2d9; }
+  .hidden{ display:none !important; }
+  body:has(.sheet:not(.hidden)){ overflow:hidden; }
+  .sheet{ position:fixed; inset:0; z-index:85;
+    background:rgba(8,12,22,.5); backdrop-filter:blur(4px);
+    -webkit-backdrop-filter:blur(4px); display:flex;
+    align-items:flex-end; justify-content:center; }
+  .sheet-box{ width:100%; max-width:560px; background:var(--card);
+    border:1px solid var(--line); border-radius:18px 18px 0 0;
+    padding:12px 14px calc(14px + env(safe-area-inset-bottom, 0px));
+    box-shadow:var(--shadow-up); max-height:88vh; max-height:88dvh;
+    overflow-y:auto; }
+  .sheet:not(.hidden){ animation:sheetFade .18s ease; }
+  .sheet:not(.hidden) .sheet-box{
+    animation:sheetUp .24s cubic-bezier(.2,.7,.3,1); }
+  @keyframes sheetFade{ from{ opacity:0; } to{ opacity:1; } }
+  @keyframes sheetUp{ from{ opacity:0; transform:translateY(18px); }
+    to{ opacity:1; transform:none; } }
+  .add-sheet{ gap:10px;
+    padding:16px 16px calc(16px + env(safe-area-inset-bottom, 0px));
+    max-height:84vh; overflow-y:auto; }
+  .add-title-row{ display:flex; align-items:center; gap:10px;
+    padding:0 0 12px; }
+  .add-title-ico{ width:36px; height:36px;
+    border-radius:var(--radius-sm); background:var(--primary-soft);
+    color:var(--primary); display:flex; align-items:center;
+    justify-content:center; flex:0 0 auto; }
+  .add-title-ico svg{ width:20px; height:20px; }
+  .add-sheet .sheet-title{ padding:0; margin:0; }
+  .sheet-close{ width:40px; height:40px; margin-left:auto; padding:0;
+    border-radius:50%; border:1px solid var(--line);
+    background:var(--bg); color:var(--muted); font-size:15px;
+    line-height:1; cursor:pointer; display:inline-flex;
+    align-items:center; justify-content:center; flex:0 0 auto;
+    transition:color .15s ease, border-color .15s ease,
+    background .15s ease; }
+  .sheet-close:hover{ color:var(--red); border-color:var(--red);
+    background:var(--red-bg); }
+  .add-sheet textarea#url{ min-height:64px; padding:12px 12px;
+    border-radius:var(--radius-sm); border:1px solid var(--field-line);
+    background:var(--bg); color:var(--ink); font-size:15px;
+    resize:vertical; box-sizing:border-box; width:100%;
+    font-family:inherit; box-shadow:inset 0 1px 3px rgba(10,15,30,.06);
+    transition:border-color .15s ease; }
+  .add-sheet textarea#url:focus{ outline:3px solid var(--focus);
+    outline-offset:1px; border-color:var(--focus); }
+  .add-sheet input[type="text"], .add-sheet input[type="url"],
+  .add-sheet select, .add-sheet textarea{ width:100%; padding:10px;
+    border-radius:var(--radius-sm); border:1px solid var(--field-line);
+    background:var(--bg); color:var(--ink); font-size:14px;
+    box-sizing:border-box; }
+  .adv-toggle{ padding:10px 0; color:var(--muted); font-size:13px;
+    cursor:pointer; user-select:none; background:none; border:0;
+    font-family:inherit; text-align:left; }
+  .adv-toggle:hover{ color:var(--ink); }
+  .adv-section{ display:flex; flex-direction:column; gap:8px;
+    margin-top:4px; }
+  .adv-section.hidden{ display:none; }
+  .sheet-title{ font-size:13px; font-weight:700; color:var(--muted);
+    padding:6px 8px 10px; word-break:break-word; }
+  .sheet-list{ display:flex; flex-direction:column; gap:6px; }
+  .sheet-list button{ display:flex; align-items:center; gap:10px;
+    width:100%; padding:12px 12px; border:0; border-radius:12px;
+    background:transparent; color:var(--ink); font-size:15px;
+    font-weight:600; text-align:left; cursor:pointer; }
+  .sheet-list button:hover{ background:var(--bg-soft); }
+  .sheet-list button.danger{ color:var(--red); }
+  .sheet-list button .btn-ico{ color:var(--primary); width:20px;
+    height:20px; display:inline-flex; align-items:center;
+    justify-content:center; }
+  .sheet-list button .btn-ico svg{ width:18px; height:18px;
+    display:block; }
+  .sheet-list button > span:last-child{ flex:1 1 auto; }
+  .sheet-list button.danger .btn-ico{ color:var(--red); }
+  .sheet-cancel{ width:100%; margin-top:8px; padding:12px; border:0;
+    border-radius:12px; background:var(--bg-soft); color:var(--ink);
+    font-size:14px; font-weight:700; cursor:pointer; }
+  /* Sengaja beda dari acuan (display:none, tampil hanya <=600px):
+     FAB selalu tampil supaya tombol tambah unduhan tetap terjangkau
+     di layar lebar; di HP tampilannya sama persis dengan acuan. */
+  .fab{ display:flex; position:fixed; right:18px;
+    bottom:calc(66px + env(safe-area-inset-bottom, 0px)); z-index:55;
+    width:44px; height:44px; border-radius:50%; border:0;
+    background:var(--grad); color:#fff; font-size:24px; font-weight:600;
+    box-shadow:0 4px 14px var(--grad-shadow); cursor:pointer;
+    align-items:center; justify-content:center;
+    transition:transform .15s ease, box-shadow .15s ease; }
+  .fab:hover{ filter:brightness(1.08);
+    box-shadow:0 6px 18px var(--grad-shadow); }
+  .fab:active{ transform:scale(.92); }
+  .fab svg{ width:24px; height:24px; display:block; }
+  ::-webkit-scrollbar{ width:8px; height:8px; }
+  ::-webkit-scrollbar-thumb{ background:var(--line); border-radius:8px; }
+  ::-webkit-scrollbar-thumb:hover{ background:var(--muted); }
+  ::-webkit-scrollbar-track{ background:transparent; }
+  button:active:not(:disabled), .pill:active, .tab:active,
+  .more-menu button:active, .sheet-list button:active{
+    transform:scale(.97); }
+  .gal-cell:active{ transform:translateY(-1px) scale(.97); }
+  .fs-row:active{ transform:scale(.985); }
+  .empty{ padding:36px 16px; text-align:center; color:var(--muted);
+    display:flex; flex-direction:column; align-items:center; }
+  .empty .ico{ position:relative; width:88px; height:88px; margin:0 auto;
+    border-radius:28px; background:var(--primary-soft);
+    border:1px solid var(--line); display:flex; align-items:center;
+    justify-content:center; box-shadow:var(--shadow-lg); }
+  :root[data-theme="dark"] .empty .ico{
+    background:linear-gradient(135deg, var(--primary-soft),
+      var(--hover-soft)); }
+  .empty .ico::after{ content:""; position:absolute; inset:-9px;
+    border-radius:34px; border:1.5px dashed var(--primary-line); }
+  .empty .ico svg{ width:40px; height:40px; color:var(--primary); }
+  .empty .t{ font-weight:800; color:var(--ink); font-size:17px;
+    margin-top:20px; letter-spacing:-.2px; }
+  .empty .s{ font-size:14px; margin-top:6px; max-width:320px;
+    line-height:1.55; }
+  .empty .cta{ margin-top:20px; }
+  .empty .cta .pill{ min-width:168px; justify-content:center; }
+  .gal-grid > .empty{ grid-column:1 / -1; }
+  .btn-ico{ display:inline-block; width:18px; height:18px;
+    flex:0 0 auto; vertical-align:-3px; }
+  .btn-ico svg{ width:18px; height:18px; display:block; }
+  .more-btn .btn-ico, .more-btn svg{ width:18px; height:18px; }
+  .fs-more-btn .btn-ico{ width:18px; height:18px; }
+  .fs-more-btn svg{ width:18px; height:18px; display:block; }
+  .item-menu-btn svg{ width:18px; height:18px; }
+  .item-menu-btn .btn-ico{ width:18px; height:18px; }
+  .fs-stream-btn .btn-ico{ width:16px; height:16px; }
+  .fs-stream-btn svg{ width:15px; height:15px; display:block; }
+  .sheet-close svg{ width:15px; height:15px; }
+  .tab .tab-ico svg{ width:19px; height:19px; }
+  .more-menu button .btn-ico{ color:var(--muted); }
+  .more-menu button:hover .btn-ico{ color:var(--primary); }
+  .gal-grid{ display:grid;
+    grid-template-columns:repeat(auto-fill, minmax(150px, 1fr));
+    gap:10px 8px; grid-auto-flow:dense; }
   @media (min-width:1000px){
-    .gal-grid{grid-template-columns:repeat(5,1fr)}
+    .gal-grid{ grid-template-columns:repeat(5, 1fr); }
+  }
+  @media (min-width:1400px){
+    .wrap, .topbar-in{ max-width:1200px; }
   }
   @media (min-width:1600px){
-    .gal-grid{grid-template-columns:repeat(6,1fr)}
+    .gal-grid{ grid-template-columns:repeat(6, 1fr); }
   }
-  .gal-cell{display:flex;flex-direction:column;background:var(--card);
-            border:1px solid var(--line);border-radius:var(--radius);
-            overflow:hidden;cursor:pointer;text-decoration:none;
-            color:inherit;transition:transform .18s ease,
-            box-shadow .18s ease,opacity .18s ease}
-  @media (hover:hover) and (pointer:fine){
-    .gal-cell:hover{box-shadow:var(--shadow-sm)}
-    .gal-cell:hover .gal-play span{transform:scale(1.08)}
+  @media (min-width:601px){
+    .sheet{ align-items:center; padding:22px; }
+    .sheet-box{ max-width:400px; border-radius:18px; }
+    .add-sheet{ max-width:520px; }
   }
-  .gal-thumb{position:relative;padding-top:56.25%;background:var(--bg-soft);
-             overflow:hidden}
-  .gal-thumb::after{content:"";position:absolute;left:0;right:0;bottom:0;
-             height:46px;background:linear-gradient(180deg,transparent,
-             rgba(0,0,0,.5));pointer-events:none;z-index:2}
-  .gal-thumb .ext{position:absolute;left:8px;top:8px;z-index:3;
-             padding:3px 8px;border-radius:7px;
-             background:rgba(10,14,26,.82);color:#fff;font-size:10px;
-             font-weight:700;text-transform:uppercase;letter-spacing:.5px;
-             border:1px solid rgba(255,255,255,.14)}
-  .gal-thumb .gal-play{position:absolute;inset:0;z-index:1;display:flex;
-             align-items:center;justify-content:center;
-             background:rgba(0,0,0,.14)}
-  .gal-thumb .gal-play span{width:46px;height:46px;border-radius:50%;
-             background:rgba(255,255,255,.92);box-shadow:var(--shadow-lg);
-             display:flex;align-items:center;justify-content:center;
-             transition:transform .18s ease,background .18s ease}
-  .gal-thumb .gal-play span::before{content:"";width:0;height:0;
-             margin-left:3px;border-top:8px solid transparent;
-             border-bottom:8px solid transparent;
-             border-left:12px solid var(--primary)}
-  .gal-info{padding:12px}
-  .gal-info .n{font-size:13px;font-weight:600;color:var(--ink);
-             line-height:1.35;min-height:2.7em;display:-webkit-box;
-             -webkit-line-clamp:2;-webkit-box-orient:vertical;
-             overflow:hidden;overflow-wrap:anywhere}
-  .gal-meta-row{display:flex;align-items:center;
-             justify-content:space-between;gap:6px;margin-top:5px}
-  .gal-size{font-size:11px;color:var(--muted);white-space:nowrap;
-             overflow:hidden;text-overflow:ellipsis}
-  .gal-date{font-size:11px;color:var(--muted);white-space:nowrap}
-  /* Pemutar video di halaman galeri */
-  .pemutar video{width:100%;max-height:70vh;background:#000;
-             border-radius:12px;display:block;margin-top:8px}
-  /* Halaman masuk: merek terpusat di atas kartu */
-  .masuk{max-width:420px;margin:6vh auto 0;text-align:center}
-  .masuk .brand-mark{width:52px;height:52px;border-radius:14px}
-  .masuk .brand-mark svg{width:28px;height:28px}
-  .masuk h1{margin:12px 0 2px}
-  .masuk .sub{color:var(--muted);font-size:13px;margin-bottom:6px}
-  .masuk .kartu{text-align:left}
-  .masuk form{text-align:left}
   @media (max-width:600px){
-    .wrap{padding:0 12px calc(76px + env(safe-area-inset-bottom,0px));
-          margin-top:10px}
-    .topbar-in{padding:10px 12px;gap:6px;
-      padding-left:max(12px,env(safe-area-inset-left,0px));
-      padding-right:max(12px,env(safe-area-inset-right,0px))}
-    .brand-word small{display:none}
-    input,select{font-size:16px;padding:12px}
-    .fs-row{padding:8px 11px}
-    .fs-path{font-size:12px}
-    .cat-cell{padding:6px;gap:6px}
-    .cat-num{font-size:16px}
+    .wrap{ padding:0 12px; margin-top:10px; }
+    .topbar-in{ padding:10px 12px; gap:6px;
+      padding-left:max(12px, env(safe-area-inset-left, 0px));
+      padding-right:max(12px, env(safe-area-inset-right, 0px)); }
+    .brand small{ display:none; }
+    .pill{ flex:0 0 auto; padding:10px 12px; font-size:12px; }
+    .cat-cell{ padding:6px; gap:6px; }
+    .cat-num{ font-size:16px; }
+    input, select{ font-size:16px; padding:12px; }
+    .gal-grid{ grid-template-columns:repeat(2, 1fr); gap:10px 8px; }
+    .fs-row{ padding:8px 11px; }
+    .fs-path{ font-size:12px; }
+    .item{ padding:6px; }
+    .item-sub{ padding-left:44px; }
+    .more-menu{ min-width:auto; width:calc(100vw - 32px);
+      max-width:280px; }
   }
-  @media (prefers-reduced-motion:reduce){
-    .fill,.bar>i{transition:none}
-    .sheet:not(.hidden),.sheet:not(.hidden) .sheet-box{animation:none}
-    .tabbar,.fab,.gal-cell{transition:none}
+  @media (prefers-reduced-motion: reduce){
+    .fill{ transition:none; }
+    .sheet:not(.hidden), .sheet:not(.hidden) .sheet-box{
+      animation:none; }
+    .tabbar, .fab, .gal-cell{ transition:none; }
   }
+  /* ---- Aturan khusus aplikasi (tidak ada padanannya di acuan) ---- */
+  a{ color:var(--primary); }
+  h1{ font-size:20px; font-weight:800; letter-spacing:-.3px;
+    margin:14px 0 8px; }
+  h2{ font-size:17px; font-weight:800; letter-spacing:-.2px;
+    margin:2px 0 10px; }
+  label{ display:block; font-weight:600; margin:2px 0 0; }
+  form.inline{ display:inline; }
+  .kartu{ background:var(--card); border:1px solid var(--line);
+    border-radius:var(--radius); padding:16px; margin:12px 0;
+    box-shadow:var(--shadow); }
+  .peringatan{ background:var(--amber-bg); border-color:var(--amber-line);
+    box-shadow:var(--shadow-sm); }
+  .bahaya{ background:var(--red-bg); border-color:var(--red-line);
+    box-shadow:var(--shadow-sm); }
+  .info{ background:var(--primary-soft);
+    border-color:var(--primary-line); box-shadow:var(--shadow-sm); }
+  .page-head .count{ font-size:13px; color:var(--ink);
+    white-space:nowrap; }
+  .fs-row .fs-name a{ color:inherit; text-decoration:none; }
+  .fs-row .fs-name a:hover{ color:var(--primary); }
+  .kecil{ font-size:12px; color:var(--muted); }
+  code{ background:var(--bg-soft); padding:1px 5px; border-radius:6px;
+    word-break:break-all; }
+  .gagal{ color:var(--red); }
+  .selesai{ color:var(--green); }
+  .gal-saring{ display:flex; gap:8px; align-items:center;
+    margin:4px 0 12px; }
+  .gal-saring select{ flex:1; width:auto; }
+  .gal-saring button{ flex:0 0 auto; }
+  .gal-date{ font-size:11px; color:var(--muted); white-space:nowrap; }
+  .pemutar video{ width:100%; max-height:70vh; background:#000;
+    border-radius:12px; display:block; margin-top:8px; }
+  .masuk{ max-width:420px; margin:6vh auto 0; text-align:center; }
+  .masuk .brand-mark{ width:52px; height:52px; border-radius:14px; }
+  .masuk .brand-mark svg{ width:28px; height:28px; }
+  .masuk h1{ margin:12px 0 2px; }
+  .masuk .sub{ color:var(--muted); font-size:13px; margin-bottom:6px; }
+  .masuk .kartu{ text-align:left; }
+  .masuk form{ text-align:left; }
 </style>
 """
 
@@ -681,6 +827,14 @@ _SVG_KOSONG_FOLDER = (
 
 _SVG_KOSONG_GALERI = _SVG_TAB_GALERI
 
+_SVG_KOSONG_CARI = (
+    # EMPTY_ICONS.search acuan — keadaan kosong hasil saringan.
+    "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' "
+    "stroke-width='2' stroke-linecap='round' stroke-linejoin='round'>"
+    "<circle cx='11' cy='11' r='7'/>"
+    "<path d='M21 21l-4.35-4.35'/></svg>"
+)
+
 _SVG_MORE = (
     # Ikon titik-tiga vertikal tombol menu topbar acuan (#moreBtn).
     "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' "
@@ -702,6 +856,134 @@ _SVG_BULAN = (
     "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' "
     "stroke-width='2' stroke-linecap='round' stroke-linejoin='round'>"
     "<path d='M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z'/></svg>"
+)
+
+# Sprite gradien ubin APK acuan: didefinisikan SEKALI di awal <body>,
+# ikon APK per baris hanya mereferensikan url(#apkTileG).
+_SPRITE_APK = (
+    "<svg width='0' height='0' style='position:absolute' "
+    "aria-hidden='true'><defs><linearGradient id='apkTileG' x1='0' "
+    "y1='0' x2='1' y2='1'><stop offset='0' stop-color='#3DDC84'/>"
+    "<stop offset='1' stop-color='#00B248'/></linearGradient></defs>"
+    "</svg>"
+)
+
+_SVG_APK_UBIN = (
+    "<svg viewBox='0 0 24 24' fill='none'>"
+    "<rect x='2' y='2' width='20' height='20' rx='5' "
+    "fill='url(#apkTileG)'/>"
+    "<g transform='translate(2.1 2.1) scale(0.82)'>"
+    "<path d='M6.6 2.3 L7.7 2.3 L9.2 6.2 L8.1 6.2 Z' fill='#fff'/>"
+    "<path d='M17.4 2.3 L16.3 2.3 L14.8 6.2 L15.9 6.2 Z' fill='#fff'/>"
+    "<path d='M12 6.2 C7.9 6.2 4.6 8.9 4.6 12.3 L4.6 14.6 L19.4 14.6 "
+    "L19.4 12.3 C19.4 8.9 16.1 6.2 12 6.2 Z' fill='#fff'/>"
+    "<path d='M5.4 15.6 h13.2 v4.6 a1.4 1.4 0 0 1 -1.4 1.4 h-10.4 "
+    "a1.4 1.4 0 0 1 -1.4 -1.4 Z' fill='#fff'/>"
+    "<path d='M2.9 15.9 a1.1 1.1 0 0 1 2.2 0 v3.9 a1.1 1.1 0 0 1 "
+    "-2.2 0 Z' fill='#fff'/>"
+    "<path d='M18.9 15.9 a1.1 1.1 0 0 1 2.2 0 v3.9 a1.1 1.1 0 0 1 "
+    "-2.2 0 Z' fill='#fff'/>"
+    "<path d='M8.1 10.6 a1.2 1.2 0 1 0 2.4 0 a1.2 1.2 0 1 0 -2.4 0 Z' "
+    "fill='#14532D'/>"
+    "<path d='M13.5 10.6 a1.2 1.2 0 1 0 2.4 0 a1.2 1.2 0 1 0 -2.4 0 Z' "
+    "fill='#14532D'/></g></svg>"
+)
+
+# Ikon petak .icon daftar unduhan: fungsi fileIcon() acuan apa adanya —
+# ubin SVG berwarna untuk video/gambar/audio/APK/PDF; arsip, dokumen,
+# dan sisanya memang emoji di acuan (📦/📄/📎).
+_SVG_ITEM_VIDEO = (
+    "<svg width='22' height='22' viewBox='0 0 24 24' fill='none'>"
+    "<rect x='3' y='5' width='18' height='14' rx='3' fill='#1565C0'/>"
+    "<polygon points='10,8.5 16,12 10,15.5' fill='#fff'/></svg>"
+)
+_SVG_ITEM_GAMBAR = (
+    "<svg width='22' height='22' viewBox='0 0 24 24' fill='none'>"
+    "<rect x='3' y='3' width='18' height='18' rx='3' fill='#0f9d58'/>"
+    "<circle cx='9' cy='10' r='2' fill='#fff'/>"
+    "<path d='M3 17l5-5 3 3 4-4 6 6v1a3 3 0 01-3 3H6a3 3 0 01-3-3z' "
+    "fill='#fff' opacity='.7'/></svg>"
+)
+_SVG_ITEM_AUDIO = (
+    "<svg width='22' height='22' viewBox='0 0 24 24' fill='none'>"
+    "<circle cx='12' cy='12' r='9' fill='#f76707'/>"
+    "<circle cx='12' cy='12' r='3' fill='#fff'/></svg>"
+)
+_SVG_ITEM_PDF = (
+    "<svg width='22' height='22' viewBox='0 0 24 24' fill='none'>"
+    "<path d='M6 2h8l6 6v12a2 2 0 01-2 2H6a2 2 0 01-2-2V4a2 2 0 012-2z' "
+    "fill='#d93025'/><path d='M14 2v6h6' fill='#fdeceb'/>"
+    "<text x='8' y='17' font-size='7' font-weight='700' "
+    "fill='#fff'>PDF</text></svg>"
+)
+
+# Ikon garis .fs-ico File Manager: fungsi fsIconFor() acuan apa adanya.
+_ATR_SVG_GARIS = (
+    "viewBox='0 0 24 24' fill='none' stroke='currentColor' "
+    "stroke-width='2' stroke-linecap='round' stroke-linejoin='round'"
+)
+_SVG_FS_DIR = (
+    f"<svg {_ATR_SVG_GARIS}>"
+    "<path d='M3 7a2 2 0 0 1 2-2h4l2 3h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5"
+    "a2 2 0 0 1-2-2z'/></svg>"
+)
+_SVG_FS_IMG = (
+    f"<svg {_ATR_SVG_GARIS}>"
+    "<rect x='3' y='3' width='18' height='18' rx='3'/>"
+    "<circle cx='9' cy='10' r='2'/>"
+    "<path d='m3 17 5-5 4 4 3-3 6 6'/></svg>"
+)
+_SVG_FS_AUD = (
+    f"<svg {_ATR_SVG_GARIS}>"
+    "<path d='M9 18V5l12-2v13'/><circle cx='6' cy='18' r='3'/>"
+    "<circle cx='18' cy='16' r='3'/></svg>"
+)
+_SVG_FS_VID = (
+    f"<svg {_ATR_SVG_GARIS}>"
+    "<rect x='3' y='5' width='18' height='14' rx='3'/>"
+    "<path d='m10 9 5 3-5 3z'/></svg>"
+)
+_SVG_FS_ARC = (
+    f"<svg {_ATR_SVG_GARIS}>"
+    "<rect x='3' y='7' width='18' height='13' rx='2'/>"
+    "<path d='M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2'/>"
+    "<path d='M3 11h18'/></svg>"
+)
+_SVG_FS_PDF = (
+    f"<svg {_ATR_SVG_GARIS}>"
+    "<path d='M6 2h8l6 6v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 "
+    "2-2z'/><path d='M14 2v6h6'/></svg>"
+)
+_SVG_FS_DOK = (
+    f"<svg {_ATR_SVG_GARIS}>"
+    "<path d='M14 2H7a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7z'/>"
+    "<path d='M14 2v6h6'/><path d='M9 13h6M9 17h6'/></svg>"
+)
+_SVG_FS_OFF = (
+    f"<svg {_ATR_SVG_GARIS}>"
+    "<path d='M4 7h16M4 12h16M4 17h10'/></svg>"
+)
+
+# Ikon aksi UI_ICONS acuan (menu mendatar untuk tombol baris, unduh,
+# putar, sampah) — dipakai sheet aksi File Manager + tombol putar.
+_SVG_MENU_BARIS = (
+    "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' "
+    "stroke-width='2' stroke-linecap='round'>"
+    "<circle cx='5' cy='12' r='1.5'/><circle cx='12' cy='12' r='1.5'/>"
+    "<circle cx='19' cy='12' r='1.5'/></svg>"
+)
+_SVG_AKSI_UNDUH = (
+    f"<svg {_ATR_SVG_GARIS}>"
+    "<path d='M12 3v12'/><polyline points='6 9 12 15 18 9'/>"
+    "<path d='M4 21h16'/></svg>"
+)
+_SVG_AKSI_PUTAR = (
+    f"<svg {_ATR_SVG_GARIS}><path d='M8 5.3 18.5 12 8 18.7z'/></svg>"
+)
+_SVG_AKSI_SAMPAH = (
+    f"<svg {_ATR_SVG_GARIS}>"
+    "<path d='M4 7h16'/><path d='M9 7V5h6v2'/>"
+    "<path d='M6 7l1 13h10l1-13'/><path d='M10 11v5M14 11v5'/></svg>"
 )
 
 _FAVICON = (
@@ -749,15 +1031,20 @@ _SKRIP_TEMA = (
     "if(b)b.innerHTML='<span class=\"btn-ico\">'+"
     "(eff==='dark'?MOON:SUN)+'</span> Tema: '+LABEL[mode]}"
     "var btn=document.getElementById('tombolMore'),"
-    "menu=document.getElementById('menuMore');"
+    "menu=document.getElementById('menuMore'),"
+    "latar=document.getElementById('latarMenu');"
     "function tutupMenu(){if(menu)menu.classList.add('hidden');"
-    "if(btn)btn.setAttribute('aria-expanded','false')}"
+    "if(btn)btn.setAttribute('aria-expanded','false');"
+    "if(latar)latar.classList.remove('show')}"
     "if(btn&&menu){btn.addEventListener('click',function(){"
     "var buka=menu.classList.toggle('hidden')===false;"
-    "btn.setAttribute('aria-expanded',buka?'true':'false')});"
+    "btn.setAttribute('aria-expanded',buka?'true':'false');"
+    "if(latar)latar.classList.toggle('show',buka)});"
     "document.addEventListener('click',function(e){"
     "if(!menu.classList.contains('hidden')&&"
-    "!e.target.closest('.more-wrap'))tutupMenu()});}"
+    "!e.target.closest('.more-wrap'))tutupMenu()});"
+    "if(latar)latar.addEventListener('click',function(e){"
+    "e.stopPropagation();tutupMenu()});}"
     "var tb=document.getElementById('tombolTema');"
     "if(tb)tb.addEventListener('click',function(){"
     "mode=mode==='auto'?'light':mode==='light'?'dark':'auto';"
@@ -791,7 +1078,9 @@ def _kepala() -> str:
         f"aria-expanded='false'>{_SVG_MORE}</button>"
         "<div id='menuMore' class='more-menu hidden'>"
         "<button id='tombolTema' type='button'>Tema</button>"
-        "</div></div>"
+        "</div>"
+        "<div id='latarMenu' class='menu-backdrop'></div>"
+        "</div>"
     )
     return (
         "<header class='topbar'><div class='topbar-in'>"
@@ -849,7 +1138,7 @@ def halaman(
         f"initial-scale=1,viewport-fit=cover'>"
         f"<meta name='theme-color' content='#fbfcfe'>{_FAVICON}"
         f"<title>{html.escape(judul)}</title>{GAYA}</head>"
-        f"<body>{kepala}<div class='{kelas}'><main>{isi}</main>"
+        f"<body>{_SPRITE_APK}{kepala}<div class='{kelas}'><main>{isi}</main>"
         f"</div>{fab_sheet}{tabbar}</body></html>"
     )
 
@@ -894,7 +1183,7 @@ def kartu_drive_belum_terhubung() -> str:
             "terhubung.</b> Klik tombol ini, setujui akses, lalu salin "
             "refresh token yang muncul ke env GOOGLE_REFRESH_TOKEN di "
             "Koyeb dan restart.<br><br>"
-            "<a class='tombol' href='/auth/start'>Hubungkan Google "
+            "<a class='pill primary' href='/auth/start'>Hubungkan Google "
             "Drive</a></div>"
         )
     return (
@@ -909,36 +1198,106 @@ def kartu_peringatan_sandi() -> str:
     if APP_PASSWORD:
         return ""
     return (
-        "<div class='kartu bahaya'><b>⚠️ Peringatan:</b> APP_PASSWORD "
+        "<div class='kartu bahaya'><b>Peringatan:</b> APP_PASSWORD "
         "belum diisi — aplikasi ini TERBUKA untuk siapa saja yang tahu "
         "alamatnya. Isi APP_PASSWORD di environment Koyeb secepatnya.</div>"
     )
 
 
-# Peta ekstensi → (kelas .f-type acuan, emoji petak .icon)
-_TIPE_BERKAS = (
-    (("zip", "rar", "7z", "tar", "gz", "tgz", "iso"), "t-arc", "🗜️"),
-    (("mp4", "mkv", "avi", "webm", "mov", "m4v"), "t-video", "🎬"),
-    (("mp3", "flac", "wav", "ogg", "m4a", "aac"), "t-audio", "🎵"),
-    (("jpg", "jpeg", "png", "gif", "webp", "bmp", "svg"), "t-img", "🖼️"),
-    (("pdf",), "t-pdf", "📕"),
-    (("apk",), "t-apk", "📱"),
-    (("txt", "doc", "docx", "md", "odt", "rtf"), "t-doc", "📄"),
+# Daftar ekstensi mengikuti acuan persis: fileTypeBadge() untuk
+# lencana .f-type, fileIcon() untuk petak .icon daftar unduhan,
+# fsIconFor() untuk ikon File Manager.
+_EKS_VIDEO = (
+    "mp4", "mkv", "webm", "avi", "mov", "3gp", "m4v", "mpg", "mpeg",
+    "ts", "m2ts",
 )
+_EKS_GAMBAR = ("jpg", "jpeg", "png", "gif", "webp", "bmp")
+_EKS_AUDIO = ("mp3", "m4a", "aac", "wav", "ogg", "flac", "opus")
+_EKS_ARSIP_ITEM = ("zip", "rar", "7z", "tar", "gz", "xz")
+_EKS_DOK_ITEM = ("txt", "md", "log", "csv")
+_EKS_MEDIA_FS = _EKS_GAMBAR + _EKS_VIDEO + (
+    "mp3", "m4a", "aac", "wav", "ogg", "flac",
+)
+_EKS_ARSIP_FS = ("zip", "rar", "7z", "tar", "gz", "bz2", "xz")
+_EKS_DOK_FS = (
+    "txt", "md", "log", "csv", "json", "xml", "html", "css", "js",
+    "kt", "java", "py", "sh", "sql",
+)
+_EKS_OFF_FS = ("doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "rtf")
 
 
-def _tipe_berkas(nama: str) -> tuple[str, str, str]:
-    """(label ekstensi, kelas .f-type, emoji ikon) dari nama berkas/URL."""
+def _ekstensi(nama: str) -> str:
+    """Ekstensi huruf kecil dari nama berkas/URL ('' bila tidak ada)."""
     dasar = (nama or "").split("?")[0].split("#")[0].rstrip("/")
     segmen = dasar.rsplit("/", 1)[-1]
-    ekst = segmen.rpartition(".")[2].lower() if "." in segmen else ""
-    if ekst == "gz" and segmen.lower().endswith(".tar.gz"):
-        ekst = "tar.gz"
-    label = ekst.upper()[:6] if ekst and len(ekst) <= 6 else ""
-    for daftar, kelas, emoji in _TIPE_BERKAS:
-        if ekst in daftar or (ekst == "tar.gz" and "tar" in daftar):
-            return label, kelas, emoji
-    return label, "", "📄"
+    return segmen.rpartition(".")[2].lower() if "." in segmen else ""
+
+
+def _tipe_berkas(nama: str) -> tuple[str, str]:
+    """(label ekstensi, kelas .f-type) — fileTypeBadge() acuan."""
+    ekst = _ekstensi(nama)
+    label = ekst.upper() if ekst and len(ekst) <= 6 else ""
+    if ekst in _EKS_VIDEO:
+        return label, "t-video"
+    if ekst in _EKS_AUDIO:
+        return label, "t-audio"
+    if ekst in _EKS_GAMBAR:
+        return label, "t-img"
+    if ekst == "apk":
+        return label, "t-apk"
+    if ekst == "pdf":
+        return label, "t-pdf"
+    if ekst in _EKS_ARSIP_ITEM:
+        return label, "t-arc"
+    if ekst in _EKS_DOK_ITEM:
+        return label, "t-doc"
+    return label, ""
+
+
+def _ikon_item(nama: str) -> str:
+    """Isi petak .icon daftar unduhan — fileIcon() acuan apa adanya:
+    ubin SVG berwarna untuk video/gambar/audio/APK/PDF, emoji untuk
+    arsip (📦), dokumen (📄), dan sisanya (📎) — memang begitu di acuan."""
+    ekst = _ekstensi(nama)
+    if ekst in _EKS_VIDEO:
+        return _SVG_ITEM_VIDEO
+    if ekst in _EKS_GAMBAR:
+        return _SVG_ITEM_GAMBAR
+    if ekst in _EKS_AUDIO:
+        return _SVG_ITEM_AUDIO
+    if ekst == "apk":
+        return _SVG_APK_UBIN
+    if ekst == "pdf":
+        return _SVG_ITEM_PDF
+    if ekst in _EKS_ARSIP_ITEM:
+        return "📦"
+    if ekst in _EKS_DOK_ITEM:
+        return "📄"
+    return "📎"
+
+
+def _ikon_fs(entri: dict) -> tuple[str, str]:
+    """(isi ikon, kelas petak .fs-ico) — fsIconFor() acuan apa adanya."""
+    if entri["folder"]:
+        return _SVG_FS_DIR, "fs-ico-dir"
+    ekst = _ekstensi(entri["name"])
+    if ekst in _EKS_MEDIA_FS:
+        if ekst in _EKS_GAMBAR:
+            return _SVG_FS_IMG, "fs-ico-img"
+        if ekst in _EKS_AUDIO:
+            return _SVG_FS_AUD, "fs-ico-aud"
+        return _SVG_FS_VID, "fs-ico-vid"
+    if ekst in _EKS_ARSIP_FS:
+        return _SVG_FS_ARC, "fs-ico-arc"
+    if ekst == "apk":
+        return _SVG_APK_UBIN, "fs-ico-apk"
+    if ekst == "pdf":
+        return _SVG_FS_PDF, "fs-ico-pdf"
+    if ekst in _EKS_DOK_FS:
+        return _SVG_FS_DOK, "fs-ico-txt"
+    if ekst in _EKS_OFF_FS:
+        return _SVG_FS_OFF, "fs-ico-off"
+    return _SVG_FS_DOK, "fs-ico-txt"
 
 
 _KELAS_STATUS = {
@@ -959,9 +1318,8 @@ def kartu_job(daftar_job: list) -> tuple[str, bool]:
         if j.status in ("antre", "jalan"):
             ada_aktif = True
         nama = j.nama_file or j.nama_sementara or j.url
-        label, kelas_tipe, emoji = _tipe_berkas(nama)
-        if j.jenis == "ekstrak":
-            emoji = "🗜️"
+        label, kelas_tipe = _tipe_berkas(nama)
+        ikon = _ikon_item(nama)
         lencana_tipe = (
             f"<span class='f-type {kelas_tipe}'>{html.escape(label)}</span>"
             if label else ""
@@ -999,13 +1357,19 @@ def kartu_job(daftar_job: list) -> tuple[str, bool]:
             )
             if j.folder_id and not j.folder_nama:
                 tujuan = "Folder terpilih"
-            sumber = f"{html.escape(j.url)} · 📁 {tujuan}"
+            sumber = f"{html.escape(j.url)} · {tujuan}"
         progres = ""
         if j.persen is not None:
-            selesai = " class='done'" if j.status == "selesai" else ""
+            kelas_isi = (
+                "fill done" if j.status == "selesai" else "fill"
+            )
+            kelas_bar = (
+                "bar downloading" if j.status == "jalan" else "bar"
+            )
             progres = (
-                f"<div class='bar-wrap'><div class='bar'>"
-                f"<i{selesai} style='width:{j.persen:.0f}%'></i></div>"
+                f"<div class='bar-wrap'><div class='{kelas_bar}'>"
+                f"<div class='{kelas_isi}' "
+                f"style='width:{j.persen:.0f}%'></div></div>"
                 f"<span class='bar-pct'>{j.persen:.0f}%</span></div>"
             )
         catatan = ""
@@ -1018,7 +1382,7 @@ def kartu_job(daftar_job: list) -> tuple[str, bool]:
             f"<li class='item {_KELAS_STATUS.get(j.status, '')}'>"
             "<div class='swipe-content'>"
             "<div class='item-top'>"
-            f"<div class='icon'>{emoji}</div>"
+            f"<div class='icon'>{ikon}</div>"
             "<div class='item-body'>"
             f"<div class='name'><span class='name-txt'>"
             f"{html.escape(nama)}</span>{lencana_tipe}</div>"
@@ -1029,7 +1393,8 @@ def kartu_job(daftar_job: list) -> tuple[str, bool]:
             f"{_BADGE_STATUS.get(j.status, '')}'>{j.status}</span>"
             f"<span>{detail}</span></div>"
             f"{progres}"
-            f"<div class='meta'><span>{sumber}</span></div>"
+            f"<div class='meta'><span style='word-break:break-all'>"
+            f"{sumber}</span></div>"
             f"{catatan}"
             "</div></div></li>"
         )
@@ -1071,7 +1436,8 @@ async def form_login():
         + "<div class='kartu'><form method='post' action='/login'>"
         "<label>Sandi aplikasi</label>"
         "<input type='password' name='password' required autofocus>"
-        "<button class='btn-main' type='submit'>Masuk</button>"
+        "<div class='form-row'>"
+        "<button class='btn-main' type='submit'>Masuk</button></div>"
         "</form></div></div>",
     )
 
@@ -1155,7 +1521,7 @@ async def auth_callback(code: str = "", error: str = ""):
         )
     return halaman(
         "Google Drive terhubung",
-        "<div class='kartu'><h2>✅ Hampir selesai</h2>"
+        "<div class='kartu'><h2>Hampir selesai</h2>"
         "<p>Salin refresh token di bawah ini ke environment variable "
         "<code>GOOGLE_REFRESH_TOKEN</code> di Koyeb, lalu restart aplikasi. "
         "Token ini hanya ditampilkan SATU KALI di sini dan tidak disimpan "
@@ -1207,28 +1573,44 @@ _SVG_STRIP_GAGAL = (
 )
 
 
-def _strip_ringkasan(daftar: list) -> str:
-    """Strip ringkasan jumlah job (pola .cat-strip acuan; tampil saja,
-    bukan penyaring seperti di acuan)."""
+_SARING_STATUS = {
+    "aktif": ("antre", "jalan"),
+    "selesai": ("selesai",),
+    "gagal": ("gagal",),
+}
+
+
+def _strip_ringkasan(daftar: list, saring: str = "") -> str:
+    """Strip kategori (pola .cat-strip acuan) sebagai PENYARING
+    beneran: tiap sel adalah tautan ?status=…; sel yang sedang aktif
+    berkeadaan .on dan menautkan kembali ke '/' — ketuk sel terpilih
+    sekali lagi = kembali ke semua, persis perilaku strip acuan.
+    Angka selalu jumlah seluruh daftar, bukan hasil saringan."""
     aktif = sum(1 for j in daftar if j.status in ("antre", "jalan"))
     selesai = sum(1 for j in daftar if j.status == "selesai")
     gagal = sum(1 for j in daftar if j.status == "gagal")
     sel = (
-        ("t-active", _SVG_STRIP_AKTIF, aktif, "Aktif"),
-        ("t-done", _SVG_STRIP_SELESAI, selesai, "Selesai"),
-        ("t-attention", _SVG_STRIP_GAGAL, gagal, "Gagal"),
+        ("aktif", "t-active", _SVG_STRIP_AKTIF, aktif, "Aktif"),
+        ("selesai", "t-done", _SVG_STRIP_SELESAI, selesai, "Selesai"),
+        ("gagal", "t-attention", _SVG_STRIP_GAGAL, gagal, "Gagal"),
     )
     isi = []
-    for i, (kelas, svg, angka, label) in enumerate(sel):
+    for i, (kunci, kelas, svg, angka, label) in enumerate(sel):
         if i:
             isi.append("<span class='cat-div'></span>")
+        menyala = " on" if saring == kunci else ""
+        tautan = "/" if saring == kunci else f"/?status={kunci}"
         isi.append(
-            f"<div class='cat-cell'><span class='cat-tile {kelas}'>"
-            f"{svg}</span><span class='cat-txt'>"
+            f"<a class='cat-cell{menyala}' href='{tautan}'>"
+            f"<span class='cat-tile {kelas}'>{svg}</span>"
+            f"<span class='cat-txt'>"
             f"<span class='cat-num'>{angka}</span>"
-            f"<span class='cat-lbl'>{label}</span></span></div>"
+            f"<span class='cat-lbl'>{label}</span></span></a>"
         )
-    return "<div class='cat-strip'>" + "".join(isi) + "</div>"
+    return (
+        "<div id='filtersSticky'><div class='cat-strip'>"
+        + "".join(isi) + "</div></div>"
+    )
 
 
 def _lembar_tambah(opsi_html: str, catatan_folder: str) -> str:
@@ -1246,17 +1628,22 @@ def _lembar_tambah(opsi_html: str, catatan_folder: str) -> str:
         "<div class='sheet-title'>Tambah unduhan</div>"
         "<button id='tutupLembar' type='button' class='sheet-close' "
         f"title='Tutup' aria-label='Tutup'>{_SVG_TUTUP}</button></div>"
-        "<label>URL file</label>"
-        "<input type='url' name='url' "
-        "placeholder='https://contoh.com/file.zip' required>"
-        "<label>Folder tujuan</label>"
-        "<select name='folder_id' id='folderTujuan'>"
+        "<textarea id='url' name='url' rows='2' required "
+        "aria-label='URL file' "
+        "placeholder='URL file (https://…)'></textarea>"
+        "<select name='folder_id' id='folderTujuan' "
+        "aria-label='Folder tujuan'>"
         + opsi_html
         + "</select>"
         + catatan_folder
-        + "<label>Nama file (opsional)</label>"
+        + "<button id='togelLanjutan' type='button' class='adv-toggle' "
+        "aria-expanded='false' aria-controls='bagianLanjutan'>"
+        "Opsi lanjutan</button>"
+        "<div id='bagianLanjutan' class='adv-section hidden'>"
         "<input type='text' name='nama_file' "
-        "placeholder='kosongkan = deteksi otomatis'>"
+        "aria-label='Nama file (opsional)' "
+        "placeholder='Nama file (opsional — kosongkan = deteksi "
+        "otomatis)'></div>"
         "<div class='form-row'>"
         "<button type='submit' class='btn-main'>Unduh ke Drive</button>"
         "<button id='batalLembar' type='button' class='btn-ghost'>"
@@ -1284,6 +1671,11 @@ def _lembar_tambah(opsi_html: str, catatan_folder: str) -> str:
         "if(b)b.addEventListener('click',tutup);"
         "var c=document.getElementById('ctaTambah');"
         "if(c)c.addEventListener('click',buka);"
+        "var tg=document.getElementById('togelLanjutan'),"
+        "av=document.getElementById('bagianLanjutan');"
+        "if(tg&&av)tg.addEventListener('click',function(){"
+        "var buka2=av.classList.toggle('hidden')===false;"
+        "tg.setAttribute('aria-expanded',buka2?'true':'false')});"
         "s.addEventListener('click',function(e){"
         "if(e.target===s)tutup()});"
         # Pilihan folder tujuan TERKUNCI lintas refresh: simpan ke
@@ -1330,7 +1722,7 @@ async def beranda(request: Request):
         terpilih = " selected" if f["id"] == bawaan else ""
         opsi.append(
             f"<option value='{html.escape(f['id'])}'{terpilih}>"
-            f"📁 {html.escape(f['name'])}</option>"
+            f"{html.escape(f['name'])}</option>"
         )
     if folder_gagal:
         catatan_folder = (
@@ -1345,12 +1737,32 @@ async def beranda(request: Request):
     else:
         catatan_folder = ""
 
-    # Daftar job: strip ringkasan + ul.list (pola acuan), atau .empty
+    # Daftar job: strip kategori penyaring + ul.list (pola acuan),
+    # atau .empty. Saringan dari ?status=aktif|selesai|gagal.
+    saring = request.query_params.get("status", "")
+    if saring not in _SARING_STATUS:
+        saring = ""
     daftar = sorted(jobs.DAFTAR.values(), key=lambda j: j.dibuat, reverse=True)
-    isi_job, ada_aktif = kartu_job(daftar)
+    ada_aktif = any(j.status in ("antre", "jalan") for j in daftar)
     if daftar:
-        bagian.append(_strip_ringkasan(daftar))
-        bagian.append("<ul class='list'>" + isi_job + "</ul>")
+        bagian.append(_strip_ringkasan(daftar, saring))
+        tampil = [
+            j for j in daftar
+            if not saring or j.status in _SARING_STATUS[saring]
+        ]
+        if tampil:
+            isi_job, _ = kartu_job(tampil)
+            bagian.append("<ul class='list'>" + isi_job + "</ul>")
+        else:
+            bagian.append(
+                "<div class='empty'>"
+                f"<div class='ico'>{_SVG_KOSONG_CARI}</div>"
+                "<div class='t'>Tidak ada unduhan pada saringan "
+                "ini</div>"
+                "<div class='s'>Coba pilih kategori lain, atau ketuk "
+                "kategori yang aktif sekali lagi untuk menampilkan "
+                "semua.</div></div>"
+            )
         bagian.append(
             "<p class='kecil'>Daftar tersimpan di memori server "
             "saja — restart Koyeb mengosongkannya (file di Drive tidak "
@@ -1390,20 +1802,67 @@ def _ke_files(folder: str, pesan: str) -> RedirectResponse:
     return RedirectResponse(url, status_code=303)
 
 
-def _ikon_berkas(entri: dict) -> tuple[str, str]:
-    """(emoji, kelas petak .fs-ico) mengikuti pola acuan: folder
-    ber-tint biru, arsip abu, pdf merah, media/hambar sesuai jenis."""
-    if entri["folder"]:
-        return "📁", "fs-ico-dir"
-    if ekstrak.arsip_dikenal(entri["name"]):
-        return "🗜️", "fs-ico-arc"
-    _label, kelas_tipe, emoji = _tipe_berkas(entri["name"])
-    peta = {
-        "t-video": "fs-ico-vid", "t-audio": "fs-ico-aud",
-        "t-img": "fs-ico-img", "t-pdf": "fs-ico-pdf",
-        "t-doc": "fs-ico-txt", "t-apk": "fs-ico-off",
-    }
-    return emoji, peta.get(kelas_tipe, "fs-ico-off")
+# Sheet aksi per baris File Manager (pola fsSheet acuan: .sheet/
+# .sheet-box/.sheet-title/.sheet-list/.sheet-cancel). Isi daftar aksi
+# dibangun JS dari atribut data tombol .fs-more-btn tiap baris; aksi
+# yang tampil hanya yang memang didukung server: Unduh (berkas),
+# Ekstrak arsip (format didukung), Pindahkan ke sampah (semua entri).
+_LEMBAR_FS = (
+    "<div id='lembarFs' class='sheet hidden'>"
+    "<div class='sheet-box'>"
+    "<div class='sheet-title' id='judulFs'></div>"
+    "<div class='sheet-list' id='daftarFs'></div>"
+    "<button id='batalFs' type='button' class='sheet-cancel'>"
+    "Batal</button></div></div>"
+)
+
+_SKRIP_FS = (
+    "<script>(function(){"
+    "var lembar=document.getElementById('lembarFs');if(!lembar)return;"
+    "var judul=document.getElementById('judulFs'),"
+    "daftar=document.getElementById('daftarFs');"
+    f"var IKON_UNDUH={_SVG_AKSI_UNDUH!r},"
+    f"IKON_ARSIP={_SVG_FS_ARC!r},"
+    f"IKON_SAMPAH={_SVG_AKSI_SAMPAH!r};"
+    "function tutup(){lembar.classList.add('hidden')}"
+    "function kirimForm(action,fields){"
+    "var f=document.createElement('form');"
+    "f.method='post';f.action=action;"
+    "for(var k in fields){var i=document.createElement('input');"
+    "i.type='hidden';i.name=k;i.value=fields[k];f.appendChild(i)}"
+    "document.body.appendChild(f);f.submit()}"
+    "function buatTombol(ikon,label,bahaya,fn){"
+    "var b=document.createElement('button');b.type='button';"
+    "if(bahaya)b.className='danger';"
+    "b.innerHTML='<span class=\"btn-ico\">'+ikon+'</span><span></span>';"
+    "b.querySelector('span:last-child').textContent=label;"
+    "b.addEventListener('click',function(){tutup();fn()});"
+    "daftar.appendChild(b)}"
+    "var semua=document.querySelectorAll('.fs-more-btn');"
+    "for(var n=0;n<semua.length;n++){(function(btn){"
+    "btn.addEventListener('click',function(){"
+    "judul.textContent=btn.getAttribute('data-nama')||'';"
+    "daftar.innerHTML='';"
+    "var id=btn.getAttribute('data-id'),"
+    "folder=btn.getAttribute('data-folder')||'',"
+    "unduh=btn.getAttribute('data-unduh'),"
+    "ekstrak=btn.getAttribute('data-ekstrak');"
+    "if(unduh)buatTombol(IKON_UNDUH,'Unduh',false,function(){"
+    "window.open(unduh,'_blank','noopener')});"
+    "if(ekstrak)buatTombol(IKON_ARSIP,'Ekstrak arsip',false,function(){"
+    "kirimForm('/files/ekstrak',{file_id:id,folder:folder})});"
+    "buatTombol(IKON_SAMPAH,'Pindahkan ke sampah',true,function(){"
+    "if(confirm('Pindahkan berkas ini ke sampah Drive? Berkas masih "
+    "bisa dipulihkan dari sampah.'))"
+    "kirimForm('/files/hapus',{file_id:id,folder:folder})});"
+    "lembar.classList.remove('hidden')});"
+    "})(semua[n])}"
+    "var batal=document.getElementById('batalFs');"
+    "if(batal)batal.addEventListener('click',tutup);"
+    "lembar.addEventListener('click',function(e){"
+    "if(e.target===lembar)tutup()});"
+    "})();</script>"
+)
 
 
 @app.get("/files", response_class=HTMLResponse)
@@ -1453,7 +1912,7 @@ async def file_manager(request: Request, folder: str = "", pesan: str = ""):
     remah = []
     kelas_root = "fs-crumb on" if not rantai else "fs-crumb"
     remah.append(
-        f"<a class='{kelas_root}' href='/files'>🏠 My Drive</a>"
+        f"<a class='{kelas_root}' href='/files'>My Drive</a>"
     )
     for i, (fid, fnama) in enumerate(rantai):
         remah.append("<span class='fs-crumb-sep'>›</span>")
@@ -1495,7 +1954,7 @@ async def file_manager(request: Request, folder: str = "", pesan: str = ""):
     else:
         potongan = []
         for entri in isi:
-            ikon, kelas_ikon = _ikon_berkas(entri)
+            ikon, kelas_ikon = _ikon_fs(entri)
             nama_esc = html.escape(entri["name"])
             meta = []
             if not entri["folder"] and entri["size"] is not None:
@@ -1510,7 +1969,9 @@ async def file_manager(request: Request, folder: str = "", pesan: str = ""):
             )
 
             catatan_format = ""
-            aksi = []
+            data_unduh = ""
+            data_ekstrak = ""
+            putar = ""
             if entri["folder"]:
                 nama_teks = (
                     f"<a href='/files?folder={html.escape(entri['id'])}'>"
@@ -1519,17 +1980,7 @@ async def file_manager(request: Request, folder: str = "", pesan: str = ""):
             else:
                 nama_teks = nama_esc
                 if ekstrak.format_didukung(entri["name"]):
-                    aksi.append(
-                        "<form class='inline' method='post' "
-                        "action='/files/ekstrak'>"
-                        f"<input type='hidden' name='file_id' "
-                        f"value='{html.escape(entri['id'])}'>"
-                        f"<input type='hidden' name='folder' "
-                        f"value='{html.escape(folder_id)}'>"
-                        "<button class='fs-more-btn' type='submit' "
-                        "title='Ekstrak arsip' "
-                        "aria-label='Ekstrak arsip'>🗜️</button></form>"
-                    )
+                    data_ekstrak = "1"
                 elif ekstrak.arsip_dikenal(entri["name"]):
                     catatan_format = (
                         "<div class='fs-meta'>format arsip belum "
@@ -1540,23 +1991,25 @@ async def file_manager(request: Request, folder: str = "", pesan: str = ""):
                     "https://drive.google.com/uc?id="
                     f"{entri['id']}&export=download"
                 )
-                aksi.append(
-                    f"<a class='fs-more-btn' "
-                    f"href='{html.escape(tautan_unduh)}' title='Unduh' "
-                    f"aria-label='Unduh'>⬇️</a>"
-                )
-            # Hapus (ke sampah) tersedia untuk berkas maupun folder.
-            aksi.append(
-                "<form class='inline' method='post' action='/files/hapus' "
-                "onsubmit=\"return confirm('Pindahkan berkas ini ke sampah "
-                "Drive? Berkas masih bisa dipulihkan dari sampah.')\">"
-                f"<input type='hidden' name='file_id' "
-                f"value='{html.escape(entri['id'])}'>"
-                f"<input type='hidden' name='folder' "
-                f"value='{html.escape(folder_id)}'>"
-                "<button class='fs-more-btn bahaya' type='submit' "
-                "title='Pindahkan ke sampah' "
-                "aria-label='Pindahkan ke sampah'>🗑️</button></form>"
+                data_unduh = html.escape(tautan_unduh)
+                if str(entri.get("mimeType", "")).startswith("video/"):
+                    putar = (
+                        f"<a class='fs-stream-btn' "
+                        f"href='/galeri?tonton="
+                        f"{html.escape(entri['id'])}' title='Putar' "
+                        f"aria-label='Putar video'>{_SVG_AKSI_PUTAR}</a>"
+                    )
+            # Satu tombol aksi per baris (pola .fs-more-btn acuan)
+            # membuka sheet aksi; datanya dibawa atribut data-*.
+            tombol = (
+                "<button class='fs-more-btn' type='button' title='Aksi' "
+                "aria-label='Aksi berkas' "
+                f"data-nama='{nama_esc}' "
+                f"data-id='{html.escape(entri['id'])}' "
+                f"data-folder='{html.escape(folder_id)}' "
+                f"data-unduh='{data_unduh}' "
+                f"data-ekstrak='{data_ekstrak}'>"
+                f"{_SVG_MENU_BARIS}</button>"
             )
             potongan.append(
                 f"<div class='fs-row{' fs-dir' if entri['folder'] else ''}'>"
@@ -1564,11 +2017,13 @@ async def file_manager(request: Request, folder: str = "", pesan: str = ""):
                 f"<div class='fs-main'><div class='fs-name'>"
                 f"{nama_teks}</div>"
                 f"{meta_html}{catatan_format}</div>"
-                f"{''.join(aksi)}</div>"
+                f"{putar}{tombol}</div>"
             )
         bagian.append(
             "<div class='fs-list'>" + "".join(potongan) + "</div>"
         )
+        bagian.append(_LEMBAR_FS)
+        bagian.append(_SKRIP_FS)
     bagian.append(
         "<p class='kecil'>Ekstrak arsip (.zip, .tar, .tar.gz, .tgz, "
         ".rar, .7z) berjalan sebagai tugas latar: hasil diunggah ke "
@@ -1655,7 +2110,7 @@ def _sel_galeri(v: dict, folder_id: str) -> str:
     Tanpa gambar mini: Drive tidak menyediakan thumbnail yang bisa
     ditautkan langsung tanpa token, jadi petaknya pola acuan tanpa
     <img> (tombol putar + lencana tetap sama)."""
-    label, _kelas, _emoji = _tipe_berkas(v["name"])
+    label, _kelas = _tipe_berkas(v["name"])
     tautan = f"/galeri?tonton={html.escape(v['id'])}"
     if folder_id:
         tautan += f"&folder={html.escape(folder_id)}"
@@ -1740,7 +2195,7 @@ async def galeri(request: Request, folder: str = "", tonton: str = ""):
             terpilih = " selected" if f["id"] == folder_id else ""
             opsi_folder.append(
                 f"<option value='{html.escape(f['id'])}'{terpilih}>"
-                f"📁 {html.escape(f['name'])}</option>"
+                f"{html.escape(f['name'])}</option>"
             )
     except Exception:
         pass  # pemilih folder gagal dimuat — daftar tetap tampil semua
@@ -1763,7 +2218,7 @@ async def galeri(request: Request, folder: str = "", tonton: str = ""):
         ]
 
     bagian.append(
-        "<div class='gal-toolbar'><div><h2>Galeri Video</h2>"
+        "<div class='gal-toolbar page-head'><div><h2>Galeri Video</h2>"
         "<span class='page-sub'>Semua video di Google Drive "
         "kamu</span></div>"
         f"<span class='count'>{len(video)} video</span></div>"

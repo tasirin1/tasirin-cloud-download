@@ -50,14 +50,26 @@ FastAPI.
   MKV/AVI mungkin tidak bisa diputar — tetap bisa diunduh lewat
   File Manager). Kartu galeri tidak memakai gambar mini karena
   thumbnail Drive tidak bisa ditautkan langsung tanpa token.
-- Tampilan responsif mobile-first yang struktur tampilannya meniru
-  remote web Download Manager: topbar lengket dengan merek + chip
-  status Drive, bilah tab bawah (Unduh / File Manager / Galeri /
-  Keluar), strip
-  ringkasan jumlah tugas, daftar tugas pola kartu item beraksen status
-  dengan lencana dan bilah progres, formulir tambah unduhan sebagai
-  bottom sheet yang dibuka tombol melayang, dan File Manager pola
-  breadcrumb lengket + baris berkas berikon tint.
+- Tampilan responsif mobile-first yang disamakan dengan remote web
+  Download Manager baris demi baris (v0.9.0): token warna terang +
+  gelap dan nilai CSS komponen identik dengan acuan (terverifikasi
+  skrip perbandingan selector), topbar lengket dengan merek + chip
+  status Drive + menu titik-tiga berbackdrop, bilah tab bawah (Unduh /
+  File Manager / Galeri / Keluar), strip kategori yang kini
+  **penyaring beneran** (ketuk Aktif/Selesai/Gagal untuk menyaring
+  daftar tugas; ketuk sekali lagi untuk kembali ke semua), daftar
+  tugas pola kartu item beraksen status dengan ikon berkas SVG acuan,
+  lencana ekstensi, dan bilah progres, formulir tambah unduhan sebagai
+  bottom sheet pola acuan (kolom URL melebar, nama file di "Opsi
+  lanjutan") yang dibuka tombol melayang, File Manager pola breadcrumb
+  lengket + baris berkas berikon SVG garis acuan dengan satu tombol
+  titik-tiga per baris yang membuka sheet aksi (Unduh / Ekstrak /
+  Pindahkan ke sampah), dan galeri video pola acuan. Beda yang sengaja
+  dipertahankan: baris topbar tidak membungkus (perbaikan titik-tiga
+  v0.8.1), tombol melayang tetap tampil di layar lebar, dan komponen
+  yang di acuan berupa tombol/div dirender sebagai tautan di sini
+  sehingga perlu `text-decoration: none` tambahan agar tampilannya
+  sama persis.
 - **Tema mengikuti mekanisme remote web**: atribut `data-theme` di
   `<html>`, diatur tombol **Tema** (Otomatis / Terang / Gelap) di menu
   titik-tiga topbar, tersimpan di localStorage. Rupa bawaan adalah

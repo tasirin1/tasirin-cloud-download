@@ -2,6 +2,48 @@
 
 Semua perubahan penting proyek ini dicatat di berkas ini.
 
+## [0.9.0] - 2026-12-01
+
+### Diubah
+
+- **Tampilan disamakan menyeluruh dengan remote web Tasirin Download
+  Manager, baris demi baris.** Stylesheet ditulis ulang dari acuan:
+  token warna terang + gelap (termasuk token `--mm-*`) dan nilai CSS
+  semua komponen bersama kini identik — terverifikasi skrip
+  perbandingan selector (271 selector bersama, 0 beda selain yang
+  dicatat sengaja di bawah).
+- **Strip kategori jadi penyaring beneran** (sebelumnya tampil saja):
+  ketuk Aktif / Selesai / Gagal menyaring daftar tugas lewat
+  `?status=…`; sel terpilih berkeadaan aktif persis acuan dan
+  mengetuknya sekali lagi kembali menampilkan semua. Strip kini
+  dibungkus `#filtersSticky` lengket seperti acuan.
+- **Ikon berkas memakai SVG acuan.** Petak ikon daftar tugas memakai
+  `fileIcon()` acuan (ubin SVG berwarna video/gambar/audio/APK/PDF;
+  arsip/dokumen memang emoji di acuan sendiri) dan ikon File Manager
+  memakai `fsIconFor()` acuan (SVG garis per jenis + kelas tint
+  majemuk). Emoji pada breadcrumb, opsi folder, dan meta tugas
+  dibuang mengikuti acuan.
+- **File Manager: satu tombol titik-tiga per baris** (pola
+  `.fs-more-btn` acuan) membuka sheet aksi pola acuan berisi hanya
+  aksi yang didukung server — Unduh, Ekstrak arsip (format
+  didukung), Pindahkan ke sampah — menggantikan tombol-tombol emoji
+  sebaris. Berkas video dapat tombol putar ke galeri.
+- **Sheet tambah unduhan mengikuti acuan**: kolom URL menjadi
+  textarea melebar tanpa label terlihat, nama file pindah ke bagian
+  "Opsi lanjutan" yang bisa dilipat; menu titik-tiga topbar kini
+  berbackdrop seperti acuan; bilah progres memakai markup `.fill`
+  acuan (dengan status `downloading`); tab dan breadcrumb memakai
+  tinggi persis acuan (40px/28px — tinggi nyata tetap nyaman diketuk
+  karena isi ikon + label).
+- Beda yang sengaja dipertahankan (dengan alasan): baris topbar
+  `nowrap` + merek menyusut berelipsis (perbaikan titik-tiga jatuh ke
+  kiri v0.8.1 — acuan membungkus); tombol melayang tetap tampil di
+  layar lebar (di HP identik acuan); `text-decoration: none` tambahan
+  pada komponen yang di aplikasi berupa tautan (di acuan tombol/div);
+  menu titik-tiga per item tugas dilewati karena server tidak punya
+  aksi per tugas (jeda/lanjut/batal tidak ada); pemutar galeri tetap
+  kartu sederhana, bukan modal layar penuh acuan.
+
 ## [0.8.1] - 2026-12-01
 
 ### Diperbaiki
