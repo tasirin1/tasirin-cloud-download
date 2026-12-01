@@ -2,6 +2,10 @@
 
 Semua perubahan penting proyek ini dicatat di berkas ini.
 
+## [0.15.0] - 2026-12-01
+
+Multi-drive fase 3: Dropbox — modul dropbox (API v2, alamat path, unggah sesi tanpa syarat total, jelajah FM + galeri + salin/pindah/hapus), auth /auth/start-db + callback-db, env DROPBOX_* sebagai dropbox-utama, proksi penyedia kini tiga jenis
+
 ## [0.14.0] - 2026-12-01
 
 Multi-drive fase 2: OneDrive (Microsoft Graph) — modul onedrive permukaan sama dengan drive (jelajah FM, unggah sesi Graph potongan 5 MiB, mode spool untuk total tak diketahui, galeri, salin folder didukung), proksi penyimpanan.klien memilih penyedia aktif, auth /auth/start-ms + callback-ms (entri JSON PENYIMPANAN_JSON), env ONEDRIVE_* sebagai onedrive-utama

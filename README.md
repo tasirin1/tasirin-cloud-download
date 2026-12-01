@@ -98,6 +98,9 @@ FastAPI.
 | `ONEDRIVE_CLIENT_ID` | Untuk OneDrive | Client ID aplikasi Azure (lihat langkah OneDrive di bawah). |
 | `ONEDRIVE_CLIENT_SECRET` | Untuk OneDrive | Client secret pasangannya. |
 | `ONEDRIVE_REFRESH_TOKEN` | Tidak | Refresh token akun OneDrive bawaan (dari tombol hubungkan di halaman Penyimpanan tanpa label). |
+| `DROPBOX_CLIENT_ID` | Untuk Dropbox | App key dari Dropbox App Console. |
+| `DROPBOX_CLIENT_SECRET` | Untuk Dropbox | App secret pasangannya. |
+| `DROPBOX_REFRESH_TOKEN` | Tidak | Refresh token akun Dropbox bawaan. |
 | `PORT` | Tidak | Port server; Koyeb mengisinya otomatis (bawaan 8000). |
 
 Tidak ada satu pun kredensial yang ditulis di repo — semuanya lewat
@@ -311,3 +314,22 @@ Open source — silakan dipakai dan diubah.
 5. Restart aplikasi, buka halaman **Penyimpanan**, isi nama akun di
    kartu OneDrive, setujui di Microsoft, lalu tempel entri JSON yang
    diberikan ke env `PENYIMPANAN_JSON` dan restart sekali lagi.
+
+
+## Menghubungkan Dropbox
+
+1. Buka [Dropbox App Console](https://www.dropbox.com/developers/apps) →
+   **Create app**: pilih **Scoped access**, tipe **Full Dropbox**, nama bebas.
+2. Tab **Settings**: salin **App key** ke env `DROPBOX_CLIENT_ID` dan
+   **App secret** ke env `DROPBOX_CLIENT_SECRET`; di bagian OAuth 2,
+   tambahkan Redirect URI `https://<alamat-aplikasi-kamu>/auth/callback-db`.
+3. Tab **Permissions**: centang `files.metadata.read`,
+   `files.content.read`, `files.content.write`, lalu **Submit**.
+4. Restart aplikasi, buka halaman **Penyimpanan**, isi nama akun di
+   kartu Dropbox, setujui, lalu tempel entri JSON yang diberikan ke env
+   `PENYIMPANAN_JSON` dan restart sekali lagi.
+
+Catatan Dropbox: berkas dialamatkan lewat jalur (path); tombol Unduh
+langsung di File Manager tidak tampil untuk Dropbox (metadata API-nya
+tidak menyediakan URL unduh), tetapi putar video lewat Galeri dan
+semua operasi berkas tetap jalan.

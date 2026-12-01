@@ -37,7 +37,7 @@ from fastapi.responses import (
     StreamingResponse,
 )
 
-from . import drive, ekstrak, jobs, onedrive, penyimpanan
+from . import drive, dropbox, ekstrak, jobs, onedrive, penyimpanan
 
 # Permukaan API penyedia aktif (Google/OneDrive) lewat proksi
 # multi-drive — panggilan berkas umum lewat sini; yang khusus
@@ -2012,6 +2012,128 @@ async def auth_callback_ms(request: Request, code: str = "",
     )
 
 
+def _redirect_uri_db() -> str:
+    return f"{PUBLIC_BASE_URL}/auth/callback-db"
+
+
+_STATE_OAUTH_DB: dict = {"nilai": "", "waktu": 0.0, "label": ""}
+
+
+@app.get("/auth/start-db")
+async def auth_start_db(request: Request, label: str = ""):
+    """Mulai hubungkan akun Dropbox (pola /auth/start-ms)."""
+    if not sudah_login(request):
+        return RedirectResponse("/login", status_code=303)
+    if not dropbox.bisa_hubungkan():
+        return halaman(
+            "Belum bisa menghubungkan",
+            "<div class='kartu bahaya'><p>DROPBOX_CLIENT_ID / "
+            "DROPBOX_CLIENT_SECRET belum diisi di environment Koyeb "
+            "(buat dulu aplikasi di Dropbox App Console — panduan di "
+            "README).</p>"
+            "<p><a href='/penyimpanan'>Kembali</a></p></div>",
+        )
+    if not PUBLIC_BASE_URL:
+        return halaman(
+            "PUBLIC_BASE_URL belum diisi",
+            "<div class='kartu bahaya'><p>Isi dulu env PUBLIC_BASE_URL "
+            "dengan alamat publik aplikasi ini, lalu restart dan coba "
+            "lagi.</p><p><a href='/penyimpanan'>Kembali</a></p></div>",
+        )
+    state = secrets.token_urlsafe(24)
+    _STATE_OAUTH_DB["nilai"] = state
+    _STATE_OAUTH_DB["waktu"] = time.time()
+    _STATE_OAUTH_DB["label"] = label.strip()[:60]
+    return RedirectResponse(
+        dropbox.url_konsen(_redirect_uri_db(), state), status_code=303
+    )
+
+
+@app.get("/auth/callback-db", response_class=HTMLResponse)
+async def auth_callback_db(request: Request, code: str = "",
+                           error: str = "", state: str = ""):
+    if not sudah_login(request):
+        return RedirectResponse("/login", status_code=303)
+    state_simpan = _STATE_OAUTH_DB["nilai"]
+    state_cocok = (
+        bool(state_simpan)
+        and hmac.compare_digest(state, state_simpan)
+        and time.time() - _STATE_OAUTH_DB["waktu"] < UMUR_STATE_OAUTH
+    )
+    _STATE_OAUTH_DB["nilai"] = ""
+    label_baru = _STATE_OAUTH_DB.get("label", "")
+    _STATE_OAUTH_DB["label"] = ""
+    if not state_cocok:
+        return halaman(
+            "Hubungkan Dropbox gagal",
+            "<div class='kartu bahaya'><p>Sesi persetujuan tidak cocok "
+            "atau sudah kedaluwarsa. Mulai lagi dari halaman "
+            "Penyimpanan.</p>"
+            "<p><a href='/penyimpanan'>Kembali</a></p></div>",
+        )
+    if error:
+        return halaman(
+            "Hubungkan Dropbox gagal",
+            f"<div class='kartu bahaya'><p>Dropbox menjawab error: "
+            f"<code>{html.escape(error)}</code></p>"
+            "<p><a href='/penyimpanan'>Kembali</a></p></div>",
+        )
+    try:
+        token = await dropbox.tukar_code(code, _redirect_uri_db())
+    except Exception as e:
+        return halaman(
+            "Hubungkan Dropbox gagal",
+            f"<div class='kartu bahaya'><p>Gagal menukar kode: "
+            f"{html.escape(str(e))}</p>"
+            "<p><a href='/penyimpanan'>Kembali</a></p></div>",
+        )
+    refresh = token.get("refresh_token", "")
+    if not refresh:
+        return halaman(
+            "Refresh token tidak diterbitkan",
+            "<div class='kartu bahaya'><p>Dropbox tidak memberikan "
+            "refresh token kali ini. Ulangi dari halaman Penyimpanan "
+            "</p><p><a href='/penyimpanan'>Kembali</a></p></div>",
+        )
+    if label_baru:
+        slug = re.sub(r"[^a-z0-9]+", "-", label_baru.lower()).strip("-")
+        id_baru = f"dropbox-{slug or 'akun'}"
+        akhiran = 2
+        dasar = id_baru
+        while penyimpanan.sah(id_baru):
+            id_baru = f"{dasar}-{akhiran}"
+            akhiran += 1
+        entri = {
+            "id": id_baru,
+            "jenis": "dropbox",
+            "label": label_baru,
+            "client_id": dropbox.client_id(),
+            "client_secret": dropbox.client_secret(),
+            "refresh_token": refresh,
+        }
+        return halaman(
+            "Akun Dropbox terhubung",
+            "<div class='kartu'><h2>Hampir selesai</h2>"
+            "<p>Tambahkan entri JSON di bawah ini ke dalam daftar di "
+            "environment variable <code>PENYIMPANAN_JSON</code> di "
+            "Koyeb, lalu restart aplikasi. Entri ini hanya "
+            "ditampilkan SATU KALI dan tidak disimpan di server.</p>"
+            f"<p><code>{html.escape(json.dumps(entri))}</code></p>"
+            "<p><a href='/penyimpanan'>Kembali ke Penyimpanan</a></p>"
+            "</div>",
+        )
+    return halaman(
+        "Dropbox terhubung",
+        "<div class='kartu'><h2>Hampir selesai</h2>"
+        "<p>Salin refresh token di bawah ini ke environment variable "
+        "<code>DROPBOX_REFRESH_TOKEN</code> di Koyeb, lalu restart "
+        "aplikasi. Token ini hanya ditampilkan SATU KALI di sini dan "
+        "tidak disimpan di server.</p>"
+        f"<p><code>{html.escape(refresh)}</code></p>"
+        "<p><a href='/penyimpanan'>Kembali ke Penyimpanan</a></p></div>",
+    )
+
+
 @app.get("/penyimpanan", response_class=HTMLResponse)
 async def halaman_penyimpanan(request: Request):
     """Halaman Penyimpanan (multi-drive): daftar akun penyimpanan
@@ -2080,6 +2202,29 @@ async def halaman_penyimpanan(request: Request):
             "Koyeb (daftar aplikasi gratis di Azure — panduan di "
             "README), lalu restart; formulir hubungkan muncul di "
             "sini.</p></div>"
+        )
+    if dropbox.bisa_hubungkan():
+        bagian.append(
+            "<div class='kartu'><h2>Hubungkan akun Dropbox</h2>"
+            "<p>Sesudah menyetujui di Dropbox, kamu akan diberi "
+            "entri JSON untuk ditempel ke env "
+            "<code>PENYIMPANAN_JSON</code> di Koyeb, lalu restart.</p>"
+            "<form method='get' action='/auth/start-db'>"
+            "<input type='text' name='label' required maxlength='60' "
+            "aria-label='Nama akun' "
+            "placeholder='Nama akun (mis. Dropbox Pribadi)'>"
+            "<div class='form-row'>"
+            "<button type='submit' class='btn-main'>Hubungkan akun "
+            "Dropbox</button></div></form></div>"
+        )
+    else:
+        bagian.append(
+            "<div class='kartu'><h2>Hubungkan akun Dropbox</h2>"
+            "<p>Isi dulu <code>DROPBOX_CLIENT_ID</code> dan "
+            "<code>DROPBOX_CLIENT_SECRET</code> di environment "
+            "Koyeb (buat aplikasi gratis di Dropbox App Console — "
+            "panduan di README), lalu restart; formulir hubungkan "
+            "muncul di sini.</p></div>"
         )
     return halaman(
         "Penyimpanan — Tasirin Cloud Download",

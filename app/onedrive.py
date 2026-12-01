@@ -262,7 +262,12 @@ async def mulai_sesi_unggah(
     uri = await _buat_sesi_graph(
         client, access_token, nama_file, folder_tujuan
     )
-    _SESI[uri] = {"spool": None}
+    _SESI[uri] = {
+        "spool": None,
+        "nama": nama_file,
+        "folder": folder_tujuan,
+        "token": access_token,
+    }
     return uri
 
 
@@ -347,6 +352,27 @@ async def kirim_potongan(
     """Kirim satu potongan — kontrak sama seperti drive.kirim_potongan:
     202 Graph → {"_308": True, "terkonfirmasi": N}; selesai → dict
     berkas hasil (dengan webViewLink dari webUrl Graph)."""
+    if total_akhir == 0 and not data:
+        # Berkas kosong: sesi Graph tidak menerima Content-Range
+        # 0 byte — pakai unggah sederhana (PUT content) saja.
+        keadaan0 = _SESI.get(sesi_uri) or {}
+        nama0 = keadaan0.get("nama", "berkas")
+        folder0 = keadaan0.get("folder", "")
+        if folder0:
+            url0 = f"{GRAPH}/items/{folder0}:/{nama0}:/content"
+        else:
+            url0 = f"{GRAPH}/root:/{nama0}:/content"
+        resp0 = await client.put(
+            url0,
+            content=b"",
+            headers={
+                "Authorization": f"Bearer {keadaan0.get('token', '')}",
+                "Content-Type": "application/octet-stream",
+            },
+        )
+        resp0.raise_for_status()
+        _SESI.pop(sesi_uri, None)
+        return _petakan(resp0.json())
     keadaan = _SESI.get(sesi_uri)
     if keadaan and keadaan.get("spool"):
         if total_akhir is None:

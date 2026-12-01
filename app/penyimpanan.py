@@ -48,6 +48,23 @@ def _entri_lama() -> dict | None:
     }
 
 
+def _entri_dropbox_lama() -> dict | None:
+    """Penyimpanan bawaan Dropbox dari env DROPBOX_* (bila lengkap)."""
+    cid = os.environ.get("DROPBOX_CLIENT_ID", "").strip()
+    secret = os.environ.get("DROPBOX_CLIENT_SECRET", "").strip()
+    token = os.environ.get("DROPBOX_REFRESH_TOKEN", "").strip()
+    if not (cid and secret and token):
+        return None
+    return {
+        "id": "dropbox-utama",
+        "jenis": "dropbox",
+        "label": "Dropbox (utama)",
+        "client_id": cid,
+        "client_secret": secret,
+        "refresh_token": token,
+    }
+
+
 def _entri_onedrive_lama() -> dict | None:
     """Penyimpanan bawaan OneDrive dari env ONEDRIVE_* (bila lengkap)."""
     cid = os.environ.get("ONEDRIVE_CLIENT_ID", "").strip()
@@ -74,6 +91,9 @@ def _semua_entri() -> list[dict]:
     od = _entri_onedrive_lama()
     if od:
         hasil.append(od)
+    db = _entri_dropbox_lama()
+    if db:
+        hasil.append(db)
     mentah = os.environ.get("PENYIMPANAN_JSON", "").strip()
     if mentah:
         try:
@@ -90,7 +110,7 @@ def _semua_entri() -> list[dict]:
                 if (
                     not _POLA_ID_PENYIMPANAN.fullmatch(pid)
                     or pid in terlihat
-                    or jenis not in ("gdrive", "onedrive")
+                    or jenis not in ("gdrive", "onedrive", "dropbox")
                 ):
                     continue
                 terlihat.add(pid)
@@ -154,8 +174,9 @@ def pasang(id_penyimpanan: str) -> None:
     """Pasang kredensial penyimpanan terpilih ke konteks penyedia
     untuk sisa tugas asyncio ini. ID kosong/tidak dikenal → konteks
     env bawaan Google (perilaku lama persis)."""
-    from . import onedrive
+    from . import dropbox, onedrive
 
+    modul = {"gdrive": drive, "onedrive": onedrive, "dropbox": dropbox}
     for e in _semua_entri():
         if e["id"] == id_penyimpanan:
             kred = {
@@ -164,16 +185,12 @@ def pasang(id_penyimpanan: str) -> None:
                 "refresh_token": e["refresh_token"],
             }
             _JENIS_AKTIF.set(e["jenis"])
-            if e["jenis"] == "onedrive":
-                onedrive.pasang_akun(kred)
-                drive.pasang_akun(None)
-            else:
-                drive.pasang_akun(kred)
-                onedrive.pasang_akun(None)
+            for jenis_m, m in modul.items():
+                m.pasang_akun(kred if jenis_m == e["jenis"] else None)
             return
     _JENIS_AKTIF.set("gdrive")
-    drive.pasang_akun(None)
-    onedrive.pasang_akun(None)
+    for m in modul.values():
+        m.pasang_akun(None)
 
 
 class _ProksiKlien:
@@ -183,9 +200,12 @@ class _ProksiKlien:
     penyedia di balik penyimpanan aktif."""
 
     def __getattr__(self, nama):
-        from . import onedrive
+        from . import dropbox, onedrive
 
-        modul = onedrive if jenis_aktif() == "onedrive" else drive
+        modul = {
+            "onedrive": onedrive,
+            "dropbox": dropbox,
+        }.get(jenis_aktif(), drive)
         return getattr(modul, nama)
 
 
