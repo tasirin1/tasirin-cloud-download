@@ -2,6 +2,14 @@
 
 Semua perubahan penting proyek ini dicatat di berkas ini.
 
+## [0.9.1] - 2026-12-01
+
+### Diubah
+
+- **Teks keterangan di bawah daftar File Manager dihapus** (permintaan
+  pengguna dari screenshot: paragraf penjelasan ekstrak arsip & hapus
+  di kaki halaman /files tidak ditampilkan lagi).
+
 ## [0.9.0] - 2026-12-01
 
 ### Diubah

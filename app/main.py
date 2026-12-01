@@ -2024,14 +2024,6 @@ async def file_manager(request: Request, folder: str = "", pesan: str = ""):
         )
         bagian.append(_LEMBAR_FS)
         bagian.append(_SKRIP_FS)
-    bagian.append(
-        "<p class='kecil'>Ekstrak arsip (.zip, .tar, .tar.gz, .tgz, "
-        ".rar, .7z) berjalan sebagai tugas latar: hasil diunggah ke "
-        "folder "
-        "<code>&lt;nama-arsip&gt;_extracted</code> di folder yang sama, "
-        "maks 500 berkas dan total maks 4 GB. Hapus = pindah ke "
-        "sampah Drive (bukan hapus permanen).</p>"
-    )
 
     # Job ekstrak yang sedang berjalan juga tampil di sini.
     daftar = sorted(jobs.DAFTAR.values(), key=lambda j: j.dibuat, reverse=True)
