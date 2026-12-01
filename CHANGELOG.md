@@ -2,6 +2,11 @@
 
 Semua perubahan penting proyek ini dicatat di berkas ini.
 
+## [0.12.9] - 2026-12-01
+
+### Diperbaiki
+- Tanggal berkas di File Manager & Galeri tidak lagi mundur 7 jam: format_tanggal kini mengonversi waktu UTC dari Drive ke Asia/Jakarta sebelum ditampilkan, sama seperti format waktu selesai job (issue #6).
+
 ## [0.12.8] - 2026-12-01
 
 ### Diperbaiki

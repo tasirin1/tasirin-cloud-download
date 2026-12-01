@@ -1390,13 +1390,19 @@ _BULAN = (
 
 
 def format_tanggal(rfc3339: str) -> str:
-    """'2026-12-01T05:30:00.000Z' → '1 Des 2026 05.30'; '' bila tak terbaca."""
+    """'2026-12-01T05:30:00.000Z' → '1 Des 2026 12.30' (WIB);
+    '' bila tak terbaca. Waktu Drive selalu UTC — wajib dikonversi
+    ke Asia/Jakarta dulu; dulu ditampilkan apa adanya sehingga
+    semua tanggal berkas mundur 7 jam (issue #6)."""
     if not rfc3339:
         return ""
     try:
         dt = datetime.fromisoformat(rfc3339.replace("Z", "+00:00"))
     except ValueError:
         return ""
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=ZoneInfo("UTC"))
+    dt = dt.astimezone(ZoneInfo("Asia/Jakarta"))
     return (
         f"{dt.day} {_BULAN[dt.month - 1]} {dt.year} "
         f"{dt.hour:02d}.{dt.minute:02d}"
