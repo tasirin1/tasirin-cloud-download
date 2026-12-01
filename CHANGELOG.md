@@ -2,6 +2,11 @@
 
 Semua perubahan penting proyek ini dicatat di berkas ini.
 
+## [0.12.8] - 2026-12-01
+
+### Diperbaiki
+- Login kini dibatasi: 5 kegagalan dari satu alamat IP dalam 10 menit mengunci percobaan login dari alamat itu selama 15 menit (jawaban 429), dan login berhasil mereset hitungan — sandi tunggal tidak lagi bisa ditebak paksa tanpa henti (issue #5).
+
 ## [0.12.7] - 2026-12-01
 
 ### Diperbaiki

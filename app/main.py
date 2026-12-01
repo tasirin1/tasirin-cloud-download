@@ -68,6 +68,37 @@ def _cabut_token_sesi(token: str) -> None:
     _SESI_AKTIF.pop(token, None)
 
 
+# ---------- Pembatas percobaan login (issue #5) ----------
+
+_PERCOBAAN_LOGIN: dict[str, dict] = {}
+BATAS_GAGAL_LOGIN = 5     # kegagalan dalam jendela → IP dikunci
+JENDELA_LOGIN = 10 * 60   # jendela hitung kegagalan (detik)
+KUNCI_LOGIN = 15 * 60     # lama kunci (detik)
+
+
+def _login_dikunci(ip: str) -> bool:
+    entri = _PERCOBAAN_LOGIN.get(ip)
+    return bool(entri and entri["kunci_sampai"] > time.time())
+
+
+def _catat_login_gagal(ip: str) -> None:
+    sekarang = time.time()
+    entri = _PERCOBAAN_LOGIN.setdefault(
+        ip, {"gagal": [], "kunci_sampai": 0.0}
+    )
+    entri["gagal"] = [
+        t for t in entri["gagal"] if sekarang - t < JENDELA_LOGIN
+    ]
+    entri["gagal"].append(sekarang)
+    if len(entri["gagal"]) >= BATAS_GAGAL_LOGIN:
+        entri["kunci_sampai"] = sekarang + KUNCI_LOGIN
+        entri["gagal"] = []
+
+
+def _reset_login(ip: str) -> None:
+    _PERCOBAAN_LOGIN.pop(ip, None)
+
+
 def sudah_login(request: Request) -> bool:
     if not APP_PASSWORD:
         return True  # gerbang sandi nonaktif
@@ -1649,14 +1680,27 @@ async def form_login():
 
 
 @app.post("/login")
-async def proses_login(password: str = Form(...)):
+async def proses_login(request: Request, password: str = Form(...)):
+    ip = request.client.host if request.client else "?"
+    if _login_dikunci(ip):
+        resp = halaman(
+            "Terlalu banyak percobaan",
+            "<div class='masuk'>" + _merek_masuk()
+            + "<div class='kartu bahaya'><p>Terlalu banyak percobaan "
+            "login gagal dari alamat ini. Coba lagi nanti "
+            "(±15 menit).</p></div></div>",
+        )
+        resp.status_code = 429
+        return resp
     if APP_PASSWORD and hmac.compare_digest(password, APP_PASSWORD):
+        _reset_login(ip)
         resp = RedirectResponse("/", status_code=303)
         resp.set_cookie(
             "sesi", _buat_token_sesi(), httponly=True, samesite="lax",
             max_age=30 * 24 * 3600,
         )
         return resp
+    _catat_login_gagal(ip)
     return halaman(
         "Sandi salah",
         "<div class='masuk'>" + _merek_masuk()
