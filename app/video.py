@@ -210,33 +210,63 @@ def unduh_video(
     # dipasang beneran bila curl_cffi tersedia; bila target
     # impersonasi ditolak yt-dlp, unduhan diulang TANPA impersonasi
     # supaya tidak ada situs yang tadinya bisa jadi gagal karenanya.
+    # BENTUK opsi wajib objek ImpersonateTarget, BUKAN string
+    # "chrome": yt-dlp 2026.11.23 memeriksa tipe target dengan
+    # assert di YoutubeDL.__init__ — string mentah melempar
+    # AssertionError TANPA pesan, yang di UI tampil sebagai
+    # "gagal tanpa pesan kesalahan" (kejadian nyata 2026-12-01:
+    # semua job video sejak perbaikan #40 mati bisu karenanya;
+    # terbukti dengan yt-dlp versi pin yang sama).
     import importlib.util
 
     if importlib.util.find_spec("curl_cffi") is not None:
-        opsi["impersonate"] = "chrome"
+        try:
+            from yt_dlp.networking.impersonate import ImpersonateTarget
+
+            opsi["impersonate"] = ImpersonateTarget.from_str("chrome")
+        except Exception:
+            pass
 
     def _ekstrak(opsi_coba: dict):
         with yt_dlp.YoutubeDL(opsi_coba) as ydl:
             return ydl.extract_info(url, download=True)
 
+    opsi_tanpa = {
+        k: v for k, v in opsi.items() if k != "impersonate"
+    }
     try:
         try:
             info = _ekstrak(opsi)
         except DownloadError as e:
             if "impersonate" in opsi and "impersonat" in str(e).lower():
-                opsi_tanpa = {
-                    k: v for k, v in opsi.items() if k != "impersonate"
-                }
                 info = _ekstrak(opsi_tanpa)
             else:
                 raise
+        except AssertionError:
+            # Target impersonasi ditolak pemeriksaan tipe yt-dlp
+            # (AssertionError bisu) — ulang tanpa impersonasi.
+            if "impersonate" not in opsi:
+                raise
+            info = _ekstrak(opsi_tanpa)
     except DownloadError as e:
+        if not str(e).strip():
+            raise VideoError(
+                "Unduhan video gagal tanpa pesan kesalahan "
+                "(DownloadError)."
+            ) from e
         raise VideoError(_ringkas_pesan_galat(str(e))) from e
     except VideoError:
         raise
     except Exception as e:  # jaringan/ssl/dsb. — tetap tanpa traceback
-        raise VideoError(_ringkas_pesan_galat(str(e)) or
-                         e.__class__.__name__) from e
+        if not str(e).strip():
+            # Galat bisu (mis. AssertionError dari pustaka): sebut
+            # nama kelasnya supaya kegagalan berikutnya tidak tampil
+            # sebagai "tanpa pesan kesalahan" yang tak tertelusur.
+            raise VideoError(
+                "Unduhan video gagal tanpa pesan kesalahan "
+                f"({e.__class__.__name__})."
+            ) from e
+        raise VideoError(_ringkas_pesan_galat(str(e))) from e
 
     if info is None:
         raise VideoError("Situs tidak mengembalikan info video.")

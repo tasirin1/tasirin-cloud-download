@@ -2,6 +2,11 @@
 
 Semua perubahan penting proyek ini dicatat di berkas ini.
 
+## [0.16.1] - 2026-12-01
+
+### Diperbaiki
+- SEMUA job video mati bisu "Unduhan video gagal tanpa pesan kesalahan" sejak perbaikan issue #40 (v0.12.44): opsi yt-dlp `impersonate` diisi string "chrome", padahal yt-dlp 2026.11.23 (versi pin) memeriksa tipe target dengan assert di `YoutubeDL.__init__` — string melempar AssertionError tanpa pesan sebelum unduhan apa pun mulai, dan jalur ulang-tanpa-impersonasi tidak mengenali galat bisu itu. Kini opsi diisi objek `ImpersonateTarget.from_str("chrome")`, AssertionError dari percobaan ber-impersonasi diulang tanpa impersonasi, dan galat tanpa pesan kini menyebut nama kelas pengecualiannya di kartu job. Terbukti: ekstraksi XVideos (URL uji resmi extractor) berhasil dengan bentuk opsi baru di yt-dlp versi pin; uji regresi lokal 3 skenario lulus. Reel Instagram yang berhasil 2026-12-01 pagi adalah SEBELUM perbaikan #40 masuk — regresi murni dari perbaikan itu.
+
 ## [0.16.0] - 2026-12-01
 
 ### Ditambahkan
