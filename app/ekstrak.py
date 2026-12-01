@@ -36,11 +36,14 @@ import re
 import shutil
 import subprocess
 import tarfile
+import time
 import zipfile
 import zlib
 from pathlib import Path
 
 MAKS_BERKAS = 500
+# Batas waktu SATU pemanggilan 7z (daftar isi / satu entri), detik.
+BATAS_WAKTU_7Z = 600
 MAKS_TOTAL = 4 * 1024 * 1024 * 1024  # 4 GB
 
 EKSTENSI_DIDUKUNG = (".zip", ".tar.gz", ".tgz", ".tar", ".rar", ".7z")
@@ -226,10 +229,19 @@ def _daftar_7z(path_arsip: str) -> list[dict]:
     bila 7z tidak ada / arsip tidak terbaca.
     """
     biner = _biner_7z()
-    proc = subprocess.run(
-        [biner, "l", "-slt", "--", path_arsip],
-        capture_output=True, text=True, timeout=600,
-    )
+    try:
+        proc = subprocess.run(
+            [biner, "l", "-slt", "--", path_arsip],
+            capture_output=True, text=True, timeout=BATAS_WAKTU_7Z,
+        )
+    except subprocess.TimeoutExpired:
+        # TimeoutExpired BUKAN RuntimeError — tanpa bungkus ini ia
+        # lolos dari kontrak modul dan pesannya memuat perintah +
+        # path berkas sementara server (issue #18).
+        raise RuntimeError(
+            "7z melewati batas waktu "
+            f"{BATAS_WAKTU_7Z} detik saat membaca daftar isi arsip."
+        ) from None
     keluaran = (proc.stdout or "") + "\n" + (proc.stderr or "")
     if proc.returncode != 0:
         if _sepertinya_sandi(keluaran):
@@ -310,9 +322,22 @@ def _ekstrak_satu_7z(
         stdout=subprocess.PIPE, stderr=subprocess.PIPE,
     )
     ditulis = 0
+    mulai = time.monotonic()
     try:
         with open(tmp, "wb") as keluar:
             while True:
+                # Batas waktu TOTAL untuk satu entri (issue #18):
+                # wait(timeout) di bawah baru berjalan SESUDAH stdout
+                # habis, jadi proses yang berhenti mengeluarkan
+                # keluaran tanpa mati bisa menggantung selamanya
+                # tanpa pemeriksaan di dalam loop ini.
+                if time.monotonic() - mulai > BATAS_WAKTU_7Z:
+                    proc.kill()
+                    raise RuntimeError(
+                        "7z melewati batas waktu "
+                        f"{BATAS_WAKTU_7Z} detik saat mengekstrak "
+                        f"entri '{nama_entri}'."
+                    )
                 potongan = proc.stdout.read(_UKURAN_BACA)
                 if not potongan:
                     break
@@ -325,7 +350,7 @@ def _ekstrak_satu_7z(
                         "batas total ukuran ekstrak terlampaui"
                     )
                 keluar.write(potongan)
-        proc.wait(timeout=600)
+        proc.wait(timeout=BATAS_WAKTU_7Z)
     except BaseException:
         if proc.poll() is None:
             proc.kill()

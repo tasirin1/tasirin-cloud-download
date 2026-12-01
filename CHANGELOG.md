@@ -2,6 +2,11 @@
 
 Semua perubahan penting proyek ini dicatat di berkas ini.
 
+## [0.12.21] - 2026-12-01
+
+### Diperbaiki
+- Timeout 7z kini menyeluruh: timeout saat membaca daftar isi dibungkus jadi RuntimeError bersih (dulu subprocess.TimeoutExpired lolos dari kontrak ekstrak), dan loop baca stdout saat mengekstrak satu entri kini punya batas waktu total — proses 7z yang menggantung tanpa keluaran tidak lagi bisa menahan job selamanya (issue #18).
+
 ## [0.12.20] - 2026-12-01
 
 ### Diperbaiki
