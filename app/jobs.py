@@ -136,6 +136,37 @@ def tambah_ekstrak(arsip_id: str, arsip_nama: str, folder_induk: str) -> Job:
     return job
 
 
+def bersihkan_selesai() -> int:
+    """Hapus semua job berstatus selesai dari daftar (berkas di Drive
+    tidak ikut terhapus). Mengembalikan jumlah yang dibersihkan."""
+    hapus = [jid for jid, j in DAFTAR.items() if j.status == "selesai"]
+    for jid in hapus:
+        DAFTAR.pop(jid, None)
+    return len(hapus)
+
+
+def coba_lagi_gagal() -> int:
+    """Antrekan ulang semua job gagal (unduh, video, ekstrak) dengan
+    penghitung direset. Mengembalikan jumlah yang diantrekan ulang."""
+    n = 0
+    for j in DAFTAR.values():
+        if j.status != "gagal":
+            continue
+        j.status = "antre"
+        j.error = ""
+        j.catatan = ""
+        j.terunduh = 0
+        j.terunggah = 0
+        j.kecepatan = 0.0
+        j.total = None
+        j.fase = ""
+        j.unduh_total = None
+        j._sampel = []
+        ANTREAN.put_nowait(j)
+        n += 1
+    return n
+
+
 def _nama_dari_url(url: str) -> str:
     """Nama file dari path URL (persen-decode); "" bila path tak bernama."""
     path = unquote(urlparse(url).path)

@@ -2,6 +2,25 @@
 
 Semua perubahan penting proyek ini dicatat di berkas ini.
 
+## [0.11.0] - 2026-12-01
+
+### Ditambah
+
+- **Menu titik-tiga topbar kini berisi pengaturan & aksi nyata**
+  (permintaan pengguna: "titik tiga nggak guna kalo cuma jadi tempat
+  ganti tema"). Isinya sekarang: Tema, **Tampilan ringkas** (pola
+  Compact view acuan — kelas `compact` pada daftar job dan File
+  Manager, tersimpan di localStorage), **Coba lagi yang gagal**
+  (antrekan ulang semua job gagal, dengan hitungan), **Bersihkan yang
+  selesai** (hapus job selesai dari daftar; berkas di Drive tidak
+  ikut terhapus, dengan hitungan), dan **Keluar**.
+
+### Diubah
+
+- Tab **Keluar di tabbar bawah dihapus** — tabbar kini tiga tab
+  (Unduh / File Manager / Galeri) seperti acuan; Keluar pindah ke
+  menu titik-tiga.
+
 ## [0.10.2] - 2026-12-01
 
 ### Diubah

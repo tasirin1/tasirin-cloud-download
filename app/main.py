@@ -377,6 +377,23 @@ GAYA = """
   .item-menu-btn:hover, .fs-more-btn:hover{ color:var(--primary);
     border-color:var(--primary); background:var(--primary-soft); }
   .fs-row .fs-more-btn{ width:44px; height:44px; }
+  .list.compact .swipe-content{ padding:6px 10px; }
+  .list.compact .item-top{ gap:7px; }
+  .list.compact .icon{ flex-basis:32px; width:32px; height:32px;
+    border-radius:8px; }
+  .list.compact .icon svg{ width:22px; height:22px; }
+  .list.compact .name{ font-size:13px; }
+  .list.compact .meta{ font-size:12px; margin-top:1px; }
+  .list.compact .bar{ height:2px; }
+  .list.compact .bar-pct{ font-size:11px; min-width:32px; }
+  .list.compact .item-sub{ padding-left:39px; }
+  .list.compact .err{ font-size:12px; margin-top:2px; }
+  #fsList.compact .fs-row{ padding:7px 10px; }
+  #fsList.compact .fs-ico{ flex-basis:30px; width:30px; height:30px;
+    border-radius:9px; }
+  #fsList.compact .fs-ico svg{ width:15px; height:15px; }
+  #fsList.compact .fs-name{ font-size:12px; }
+  #fsList.compact .fs-meta{ font-size:11px; margin-top:1px; }
   .fs-stream-btn{ display:inline-flex; align-items:center;
     justify-content:center; flex:0 0 auto; width:44px; height:44px;
     padding:0; border-radius:50%; border:1px solid var(--line);
@@ -1074,6 +1091,19 @@ def _kepala() -> str:
             "<span class='ro-chip'><i class='ro-dot'></i>"
             "<span class='ro-txt'>Drive belum terhubung</span></span>"
         )
+    n_selesai = sum(
+        1 for j in jobs.DAFTAR.values() if j.status == "selesai"
+    )
+    n_gagal = sum(1 for j in jobs.DAFTAR.values() if j.status == "gagal")
+    label_bersih = "Bersihkan yang selesai"
+    if n_selesai:
+        label_bersih += f" ({n_selesai})"
+    label_lagi = "Coba lagi yang gagal"
+    if n_gagal:
+        label_lagi += f" ({n_gagal})"
+    item_keluar = (
+        "<a href='/logout'>Keluar</a>" if APP_PASSWORD else ""
+    )
     menu = (
         "<div class='more-wrap'>"
         "<button id='tombolMore' class='more-btn' type='button' "
@@ -1081,6 +1111,12 @@ def _kepala() -> str:
         f"aria-expanded='false'>{_SVG_MORE}</button>"
         "<div id='menuMore' class='more-menu hidden'>"
         "<button id='tombolTema' type='button'>Tema</button>"
+        "<button id='tombolRingkas' type='button'>Tampilan ringkas</button>"
+        "<form method='post' action='/job/coba-lagi'>"
+        f"<button type='submit'>{label_lagi}</button></form>"
+        "<form method='post' action='/job/bersihkan'>"
+        f"<button type='submit'>{label_bersih}</button></form>"
+        f"{item_keluar}"
         "</div>"
         "<div id='latarMenu' class='menu-backdrop'></div>"
         "</div>"
@@ -1098,14 +1134,8 @@ def _kepala() -> str:
 
 def _tabbar(aktif: str) -> str:
     """Bilah tab bawah (pola .tabbar/.tab acuan): Unduh / File Manager /
-    Galeri / Keluar. Tab adalah tautan karena halaman dirender server."""
-    keluar = ""
-    if APP_PASSWORD:
-        keluar = (
-            "<a class='tab' href='/logout'>"
-            f"<span class='tab-ico'>{_SVG_TAB_KELUAR}</span>"
-            "<span class='tab-lbl'>Keluar</span></a>"
-        )
+    Galeri. Keluar tinggal di menu titik-tiga topbar (sejak v0.11.0,
+    mengikuti acuan yang tabbarnya tiga tab)."""
     return (
         "<nav class='tabbar' aria-label='Utama'>"
         f"<a class='tab{' on' if aktif == 'unduh' else ''}' href='/'>"
@@ -1118,7 +1148,7 @@ def _tabbar(aktif: str) -> str:
         "href='/galeri'>"
         f"<span class='tab-ico'>{_SVG_TAB_GALERI}</span>"
         "<span class='tab-lbl'>Galeri</span></a>"
-        f"{keluar}</nav>"
+        "</nav>"
     )
 
 
@@ -1138,6 +1168,29 @@ _SKRIP_MENU_ITEM = (
     "m.classList.toggle('hidden',!buka);"
     "b.setAttribute('aria-expanded',buka?'true':'false')}return}"
     "if(!e.target.closest('.more-wrap'))tutupSemua(null)});"
+    "})();</script>"
+)
+
+
+_SKRIP_RINGKAS = (
+    # Alih tampilan ringkas (pola Compact view acuan): kelas 'compact'
+    # pada daftar job + daftar File Manager, tersimpan di localStorage
+    # 'tcd_compact'; tombolnya di menu titik-tiga topbar (#tombolRingkas,
+    # kelas 'on' menandai keadaan aktif mengikuti pola .more-menu .on).
+    "<script>(function(){"
+    "var KEY='tcd_compact';"
+    "function aktif(){try{return localStorage.getItem(KEY)==='1'}"
+    "catch(e){return false}}"
+    "function terapkan(){var on=aktif();"
+    "document.querySelectorAll('ul.list,#fsList').forEach(function(l){"
+    "l.classList.toggle('compact',on)});"
+    "var b=document.getElementById('tombolRingkas');"
+    "if(b)b.classList.toggle('on',on)}"
+    "var b=document.getElementById('tombolRingkas');"
+    "if(b)b.addEventListener('click',function(){"
+    "try{localStorage.setItem(KEY,aktif()?'0':'1')}catch(e){}"
+    "terapkan()});"
+    "terapkan();"
     "})();</script>"
 )
 
@@ -1162,7 +1215,7 @@ def halaman(
         f"<meta name='theme-color' content='#fbfcfe'>{_FAVICON}"
         f"<title>{html.escape(judul)}</title>{GAYA}</head>"
         f"<body>{_SPRITE_APK}{kepala}<div class='{kelas}'><main>{isi}</main>"
-        f"</div>{fab_sheet}{tabbar}{_SKRIP_MENU_ITEM}</body></html>"
+        f"</div>{fab_sheet}{tabbar}{_SKRIP_MENU_ITEM}{_SKRIP_RINGKAS}</body></html>"
     )
 
 
@@ -1569,6 +1622,24 @@ async def auth_callback(code: str = "", error: str = ""):
         f"<p><code>{html.escape(refresh)}</code></p>"
         "<p><a href='/'>Kembali ke halaman utama</a></p></div>",
     )
+
+
+@app.post("/job/bersihkan")
+async def job_bersihkan(request: Request):
+    """Menu titik-tiga: hapus semua job selesai dari daftar."""
+    if not sudah_login(request):
+        return RedirectResponse("/login", status_code=303)
+    jobs.bersihkan_selesai()
+    return RedirectResponse("/", status_code=303)
+
+
+@app.post("/job/coba-lagi")
+async def job_coba_lagi(request: Request):
+    """Menu titik-tiga: antrekan ulang semua job yang gagal."""
+    if not sudah_login(request):
+        return RedirectResponse("/login", status_code=303)
+    jobs.coba_lagi_gagal()
+    return RedirectResponse("/", status_code=303)
 
 
 @app.post("/tambah")
