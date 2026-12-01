@@ -2738,17 +2738,53 @@ async def files_aksi(
     tujuan = tujuan.strip()
     if tujuan and not drive.id_valid(tujuan):
         tujuan = ""
-    daftar_id = [
-        potong.strip()
-        for potong in ids.split(",")
-        if drive.id_valid(potong.strip())
-    ]
+    daftar_id = list(
+        dict.fromkeys(
+            potong.strip()
+            for potong in ids.split(",")
+            if drive.id_valid(potong.strip())
+        )
+    )
     if aksi not in ("salin", "pindah", "hapus") or not daftar_id:
         return _ke_files(
             induk, "Aksi tidak valid atau tidak ada berkas terpilih."
         )
     if not drive.terhubung():
         return _ke_files(induk, "Google Drive belum terhubung.")
+    if aksi in ("salin", "pindah") and tujuan:
+        # Tujuan wajib benar-benar folder (issue #33): dulu ID berkas
+        # sebagai tujuan membuat semua item "gagal diproses" tanpa
+        # alasan yang jelas.
+        try:
+            info_tujuan = await drive.ambil_info_berkas(tujuan)
+            if info_tujuan.get("mimeType") != drive.MIME_FOLDER:
+                raise ValueError("bukan folder")
+        except Exception:
+            return _ke_files(
+                induk, "Folder tujuan tidak ditemukan atau bukan folder."
+            )
+        if aksi == "pindah":
+            # Cegah memindahkan folder ke dirinya/keturunannya: telusuri
+            # rantai induk tujuan (cache breadcrumb), bila salah satu
+            # item terpilih muncul di rantai itu, tujuannya berada di
+            # dalam item itu sendiri.
+            rantai_tujuan = {tujuan}
+            induk_t = (info_tujuan.get("parents") or [""])[0]
+            jaga = 0
+            while induk_t and jaga < 10:
+                rantai_tujuan.add(induk_t)
+                try:
+                    info_i = await drive.ambil_info_folder_cache(induk_t)
+                except Exception:
+                    break
+                induk_t = (info_i.get("parents") or [""])[0]
+                jaga += 1
+            if rantai_tujuan & set(daftar_id):
+                return _ke_files(
+                    induk,
+                    "Tidak bisa memindahkan folder ke dalam dirinya "
+                    "sendiri atau keturunannya.",
+                )
     terpotong = len(daftar_id) > BATAS_BATCH_AKSI
     daftar_id = daftar_id[:BATAS_BATCH_AKSI]
     sema = asyncio.Semaphore(PARALEL_BATCH_AKSI)

@@ -2,6 +2,11 @@
 
 Semua perubahan penting proyek ini dicatat di berkas ini.
 
+## [0.12.37] - 2026-12-01
+
+### Diperbaiki
+- /files/aksi kini memverifikasi folder tujuan benar-benar folder (pesan jelas bila bukan), menyaring ID ganda, dan menolak memindahkan folder ke dalam dirinya/keturunannya (issue #33).
+
 ## [0.12.36] - 2026-12-01
 
 ### Diperbaiki
