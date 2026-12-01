@@ -19,6 +19,7 @@ situs yang memblokir IP pusat data (YouTube kerap begini) akan GAGAL —
 pesan kesalahan aslinya diteruskan ke catatan/error job apa adanya.
 """
 
+import json
 import os
 import re
 import shutil
@@ -84,8 +85,17 @@ class _LoggerDiam:
 def _ringkas_pesan_galat(teks: str) -> str:
     """Ringkas pesan kesalahan yt-dlp jadi satu baris manusiawi:
     ambil baris ERROR pertama, buang awalan 'ERROR: ' dan petunjuk
-    panjang khas yt-dlp (URL pelaporan dsb.), batasi ±280 karakter."""
-    teks = (teks or "").strip()
+    panjang khas yt-dlp (URL pelaporan dsb.), batasi ±280 karakter.
+
+    Kasus khusus perapian ffmpeg: pesan yt-dlp memuat stderr ffmpeg
+    LENGKAP — baris pertamanya cuma banner (libav*/libpostproc)
+    sedangkan sebab sebenarnya ada di baris terakhir. Bila ffmpeg
+    crash tanpa pesan (mis. segfault: stderr berhenti di banner),
+    tak ada sebab yang bisa dikutip — kembalikan pesan manusiawi
+    yang menyebut ffmpeg berhenti mendadak, bukan pecahan banner.
+    """
+    teks_asli = (teks or "").strip()
+    teks = teks_asli
     for baris in teks.splitlines():
         baris = baris.strip()
         if baris.startswith("ERROR:"):
@@ -93,6 +103,30 @@ def _ringkas_pesan_galat(teks: str) -> str:
             break
     else:
         teks = teks.splitlines()[0].strip() if teks else ""
+    if "postprocessing" in teks_asli.lower():
+        baris_isi = [b.strip() for b in teks_asli.splitlines()
+                     if b.strip()]
+        # Sebab sebenarnya biasanya di baris terakhir stderr ffmpeg.
+        # Baris pembungkus "ERROR: Postprocessing: ..." sendiri
+        # bukan sebab — kupas dulu awalan ERROR: dan lewati bila
+        # sisanya cuma banner.
+        for baris in reversed(baris_isi):
+            isi = baris
+            if isi.lower().startswith("error:"):
+                isi = isi[len("error:"):].strip()
+            if isi.lower().startswith("postprocessing:"):
+                isi = isi[len("postprocessing:"):].strip()
+            rendah = isi.lower()
+            if any(k in rendah for k in (
+                    "error", "invalid", "failed", "could not",
+                    "unable", "no such", "not found", "exited",
+                    "moov", "unsupport")):
+                hasil = re.sub(r"\s+", " ", isi).strip()
+                return (hasil[:277].rstrip() + "…"
+                        if len(hasil) > 280 else hasil)
+        if "libpostproc" in teks_asli or "libav" in teks_asli:
+            return ("Perapian video gagal: ffmpeg berhenti mendadak "
+                    "saat merapikan hasil unduhan.")
     # Petunjuk baku yt-dlp yang tidak membantu pengguna akhir.
     for penanda in (
         "; please report this issue",
@@ -234,20 +268,69 @@ def unduh_video(
     opsi_tanpa = {
         k: v for k, v in opsi.items() if k != "impersonate"
     }
+    FORMAT_PROGRESIF = "b[protocol=https]/b[height<=1080]/b"
+
+    def _ke_progresif(dasar: dict) -> dict:
+        # Berkas progresif langsung (satu berkas https) — tidak
+        # butuh penggabungan/perapian ffmpeg sama sekali.
+        hasil = dict(dasar)
+        hasil["format"] = FORMAT_PROGRESIF
+        hasil.pop("merge_output_format", None)
+        return hasil
+
+    def _gagal_perapian(e: BaseException) -> bool:
+        # Galat dari tahap perapian sesudah unduhan selesai:
+        # pesan Postprocessing yt-dlp, ffprobe hilang/rusak, atau
+        # JSON metadata kosong (ffprobe crash tanpa keluaran).
+        teks = str(e).lower()
+        return ("postprocess" in teks or "ffprobe" in teks
+                or isinstance(e, json.JSONDecodeError))
+
+    def _ekstrak_berurutan():
+        """Percobaan berurutan: (1) opsi penuh; bila target
+        impersonasi ditolak -> (2) tanpa impersonasi; bila perapian
+        ffmpeg gagal -> (3) format progresif yang tidak butuh
+        perapian. Galat yang bukan ketiganya diteruskan apa adanya
+        ke penangan luar (jadi VideoError)."""
+        opsi_kerja = opsi
+        coba_tanpa_impersonasi = False
+        while True:
+            try:
+                return _ekstrak(opsi_kerja)
+            except DownloadError as e:
+                if ("impersonate" in opsi_kerja
+                        and "impersonat" in str(e).lower()
+                        and not coba_tanpa_impersonasi):
+                    coba_tanpa_impersonasi = True
+                    opsi_kerja = opsi_tanpa
+                    continue
+                if (_gagal_perapian(e)
+                        and opsi_kerja.get("format") != FORMAT_PROGRESIF):
+                    # Perapian ffmpeg gagal (terbukti 2026-12-01:
+                    # ffmpeg 7.0.2-statis segfault pada keluaran HLS
+                    # situs ini) — ulang dari format progresif yang
+                    # tidak butuh perapian.
+                    opsi_kerja = _ke_progresif(opsi_kerja)
+                    continue
+                raise
+            except AssertionError:
+                # Target impersonasi ditolak pemeriksaan tipe yt-dlp
+                # (AssertionError bisu) — ulang tanpa impersonasi.
+                if ("impersonate" in opsi_kerja
+                        and not coba_tanpa_impersonasi):
+                    coba_tanpa_impersonasi = True
+                    opsi_kerja = opsi_tanpa
+                    continue
+                raise
+            except Exception as e:
+                if (_gagal_perapian(e)
+                        and opsi_kerja.get("format") != FORMAT_PROGRESIF):
+                    opsi_kerja = _ke_progresif(opsi_kerja)
+                    continue
+                raise
+
     try:
-        try:
-            info = _ekstrak(opsi)
-        except DownloadError as e:
-            if "impersonate" in opsi and "impersonat" in str(e).lower():
-                info = _ekstrak(opsi_tanpa)
-            else:
-                raise
-        except AssertionError:
-            # Target impersonasi ditolak pemeriksaan tipe yt-dlp
-            # (AssertionError bisu) — ulang tanpa impersonasi.
-            if "impersonate" not in opsi:
-                raise
-            info = _ekstrak(opsi_tanpa)
+        info = _ekstrak_berurutan()
     except DownloadError as e:
         if not str(e).strip():
             raise VideoError(

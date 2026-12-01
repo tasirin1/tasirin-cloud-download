@@ -2,6 +2,11 @@
 
 Semua perubahan penting proyek ini dicatat di berkas ini.
 
+## [0.16.2] - 2026-12-01
+
+### Diperbaiki
+- Job video yang sudah 100% terunduh masih gagal di langkah perapian ffmpeg: ffmpeg 7.0.2-statis SEGFAULT (exit 139, tanpa pesan galat) saat memproses keluaran HLS situs video ini — terbukti lokal dengan biner pin yang sama (sha terverifikasi): ffprobe ikut diam, dan pesan galat yang sampai ke kartu job cuma pecahan banner "libpostproc 58.1.100". Kini bila perapian gagal (pesan Postprocessing, galat ffprobe, atau JSON metadata kosong), job diulang otomatis dari format progresif langsung (`b[protocol=https]`, satu berkas https tanpa fragmen/perapian — terbukti unduh bersih 26 MB dalam 12 detik tanpa ffmpeg). Pesan galat perapian kini dikutip dari baris terakhir stderr ffmpeg, dan bila hanya ada banner, diganti pesan manusiawi "ffmpeg berhenti mendadak". ffprobe ikut dipasang di image (ambil-ffmpeg.py mengekstraknya dari tarball yang sama) supaya yt-dlp bisa memeriksa metadata hasil HLS. Uji regresi lokal 6 skenario lulus (termasuk 3 skenario v0.16.1).
+
 ## [0.16.1] - 2026-12-01
 
 ### Diperbaiki
