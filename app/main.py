@@ -16,6 +16,7 @@ sesudah refresh. Mobile-first, tanpa framework CSS/JS eksternal (JS
 sebaris kecil untuk sheet, menu tema, dan persistensi pilihan).
 """
 
+import asyncio
 import hmac
 import html
 import os
@@ -2676,6 +2677,14 @@ async def files_folder_baru(
     return _ke_files(induk, pesan)
 
 
+# Batas item per batch /files/aksi + lebar paralelnya (issue #10):
+# dulu daftar ID tak terbatas diproses serial dalam satu request —
+# ratusan item membuat request menggantung dan laporan hasil hilang
+# bila browser/proxy menyerah di tengah.
+BATAS_BATCH_AKSI = 100
+PARALEL_BATCH_AKSI = 5
+
+
 @app.post("/files/aksi")
 async def files_aksi(
     request: Request,
@@ -2711,19 +2720,26 @@ async def files_aksi(
         )
     if not drive.terhubung():
         return _ke_files(induk, "Google Drive belum terhubung.")
-    berhasil = 0
-    gagal = 0
-    for fid in daftar_id:
-        try:
-            if aksi == "salin":
-                await drive.salin_berkas(fid, tujuan)
-            elif aksi == "pindah":
-                await drive.pindah_berkas(fid, tujuan)
-            else:
-                await drive.pindah_ke_sampah(fid)
-            berhasil += 1
-        except Exception:
-            gagal += 1
+    terpotong = len(daftar_id) > BATAS_BATCH_AKSI
+    daftar_id = daftar_id[:BATAS_BATCH_AKSI]
+    sema = asyncio.Semaphore(PARALEL_BATCH_AKSI)
+
+    async def satu(fid: str) -> bool:
+        async with sema:
+            try:
+                if aksi == "salin":
+                    await drive.salin_berkas(fid, tujuan)
+                elif aksi == "pindah":
+                    await drive.pindah_berkas(fid, tujuan)
+                else:
+                    await drive.pindah_ke_sampah(fid)
+                return True
+            except Exception:
+                return False
+
+    hasil = await asyncio.gather(*(satu(f) for f in daftar_id))
+    berhasil = sum(hasil)
+    gagal = len(hasil) - berhasil
     label = {
         "salin": "disalin",
         "pindah": "dipindahkan",
@@ -2732,6 +2748,11 @@ async def files_aksi(
     pesan = f"{berhasil} item {label}."
     if gagal:
         pesan += f" {gagal} item gagal diproses."
+    if terpotong:
+        pesan += (
+            f" Daftar dibatasi {BATAS_BATCH_AKSI} item pertama — "
+            "ulangi untuk sisanya."
+        )
     return _ke_files(induk, pesan)
 
 

@@ -2,6 +2,11 @@
 
 Semua perubahan penting proyek ini dicatat di berkas ini.
 
+## [0.12.13] - 2026-12-01
+
+### Diperbaiki
+- Batch File Manager dibatasi 100 item per kiriman dan diproses paralel (maks 5 serentak), bukan serial tanpa batas: request tidak lagi menggantung pada pilihan ratusan berkas, dan pesan hasil selalu sampai (kelebihan item dilaporkan agar diulangi) (issue #10).
+
 ## [0.12.12] - 2026-12-01
 
 ### Diperbaiki
