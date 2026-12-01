@@ -382,31 +382,174 @@ def _ekstrak_satu_7z(
     return ditulis
 
 
+# ---------- Mode batch 7z (issue #22) ----------
+
+# Ambang total ukuran TERDEKLARASI agar arsip boleh diekstrak
+# sekali jalan (batch). Di atas ini jalur per entri yang dipakai.
+AMBANG_BATCH_7Z = 512 * 1024 * 1024
+
+
+def _ukuran_dir(path: Path) -> int:
+    total = 0
+    for akar, _dirs, berkas in os.walk(path):
+        for nama in berkas:
+            try:
+                total += os.path.getsize(os.path.join(akar, nama))
+            except OSError:
+                pass
+    return total
+
+
+def _ekstrak_batch_7z(
+    biner: str, path_arsip: str, dir_panggung: Path, maks_total: int
+) -> None:
+    """Ekstrak SELURUH arsip sekali jalan ke dir_panggung.
+
+    Ukuran direktori dipantau selama proses berjalan: melewati
+    maks_total → proses dibunuh (BatasTotalError), jadi arsip yang
+    ukuran terdeklarasinya berbohong tetap tidak bisa memenuhi
+    disk. ValueError(PESAN_SANDI) untuk arsip bersandi,
+    RuntimeError untuk kegagalan 7z lain / melewati batas waktu.
+    """
+    dir_panggung.mkdir(parents=True, exist_ok=True)
+    berkas_galat = dir_panggung.parent / "galat-7z.txt"
+    mulai = time.monotonic()
+    with open(berkas_galat, "wb") as galat:
+        proc = subprocess.Popen(
+            [biner, "x", "-y", f"-o{dir_panggung}", "--", path_arsip],
+            stdout=subprocess.DEVNULL, stderr=galat,
+        )
+        try:
+            while proc.poll() is None:
+                if _ukuran_dir(dir_panggung) > maks_total:
+                    proc.kill()
+                    raise BatasTotalError(
+                        "batas total ukuran ekstrak terlampaui"
+                    )
+                if time.monotonic() - mulai > BATAS_WAKTU_7Z:
+                    proc.kill()
+                    raise RuntimeError(
+                        "7z melewati batas waktu "
+                        f"{BATAS_WAKTU_7Z} detik saat ekstrak batch."
+                    )
+                time.sleep(0.25)
+        except BaseException:
+            if proc.poll() is None:
+                proc.kill()
+            raise
+    if proc.returncode != 0:
+        try:
+            galat_teks = berkas_galat.read_text(errors="replace")
+        except OSError:
+            galat_teks = ""
+        if _sepertinya_sandi(galat_teks):
+            raise ValueError(PESAN_SANDI)
+        raise RuntimeError("7z gagal mengekstrak arsip ini.")
+
+
 def _iter_7z(path_arsip: str, tmp: Path, maks_berkas: int, maks_total: int):
     biner = _biner_7z()
     daftar = _daftar_7z(path_arsip)
-    total = 0
+
+    # Susun rencana peristiwa mengikuti urutan arsip persis (sama
+    # seperti jalur per entri): ("berkas", entri, rel) atau
+    # ("lewat", dict peristiwa).
+    rencana: list[tuple] = []
     jumlah = 0
     for e in daftar:
         if e["folder"]:
             continue
         nama = e["nama"]
         if e["symlink"]:
-            yield {"tipe": "lewat", "nama": nama,
-                   "alasan": "symlink tidak didukung"}
+            rencana.append(("lewat", {
+                "tipe": "lewat", "nama": nama,
+                "alasan": "symlink tidak didukung",
+            }))
             continue
         rel = _rel_aman(nama)
         if rel is None:
-            yield {"tipe": "lewat", "nama": nama,
-                   "alasan": "jalur tidak aman (path traversal)"}
+            rencana.append(("lewat", {
+                "tipe": "lewat", "nama": nama,
+                "alasan": "jalur tidak aman (path traversal)",
+            }))
             continue
         if jumlah >= maks_berkas:
-            yield {"tipe": "lewat", "nama": nama,
-                   "alasan": f"batas jumlah berkas ({maks_berkas})"}
+            rencana.append(("lewat", {
+                "tipe": "lewat", "nama": nama,
+                "alasan": f"batas jumlah berkas ({maks_berkas})",
+            }))
             continue
+        jumlah += 1
+        rencana.append(("berkas", e, rel))
+
+    berkas_rencana = [r for r in rencana if r[0] == "berkas"]
+    layak_batch = (
+        len(berkas_rencana) >= 2
+        and len(berkas_rencana) == len(rencana)
+        and all(
+            r[1]["ukuran"] is not None for r in berkas_rencana
+        )
+        and sum(r[1]["ukuran"] for r in berkas_rencana)
+        <= AMBANG_BATCH_7Z
+    )
+
+    if layak_batch:
+        # Mode batch (issue #22): SATU proses 7z untuk seluruh
+        # arsip. Jalur lama menjalankan satu proses per entri —
+        # pada arsip solid, mengekstrak entri ke-k memaksa
+        # dekompresi ulang semua data sebelumnya (O(n²)).
+        panggung = tmp.parent / "panggung-7z"
+        try:
+            try:
+                _ekstrak_batch_7z(biner, path_arsip, panggung, maks_total)
+            except BatasTotalError:
+                yield {
+                    "tipe": "berhenti",
+                    "alasan": "batas total ukuran ekstrak "
+                    f"({_label_ukuran(maks_total)}) tercapai",
+                }
+                return
+            # Peta berkas hasil menurut path relatif posix-nya.
+            peta: dict[str, Path] = {}
+            for akar, _dirs, berkass in os.walk(panggung):
+                for nama_f in berkass:
+                    p = Path(akar) / nama_f
+                    peta[p.relative_to(panggung).as_posix()] = p
+            total = 0
+            for _jenis, e, rel in berkas_rencana:
+                path_hasil = peta.get(rel)
+                if path_hasil is None:
+                    raise RuntimeError(
+                        "7z tidak menghasilkan berkas untuk entri "
+                        f"'{e['nama']}'."
+                    )
+                ditulis = path_hasil.stat().st_size
+                total += ditulis
+                if total > maks_total:
+                    yield {
+                        "tipe": "berhenti",
+                        "alasan": "batas total ukuran ekstrak "
+                        f"({_label_ukuran(maks_total)}) tercapai",
+                    }
+                    return
+                yield {"tipe": "berkas", "rel": rel,
+                       "path": str(path_hasil), "ukuran": ditulis}
+            return
+        finally:
+            shutil.rmtree(panggung, ignore_errors=True)
+
+    # Jalur per entri (arsip besar / ada entri yang dilewati /
+    # ukuran tak terdeklarasi): satu proses 7z per entri seperti
+    # semula, dengan anggaran sisa ditegakkan saat menyalin.
+    total = 0
+    for item in rencana:
+        if item[0] == "lewat":
+            yield item[1]
+            continue
+        _jenis, e, rel = item
         try:
             ditulis = _ekstrak_satu_7z(
-                biner, path_arsip, nama, tmp, maks_total - total
+                biner, path_arsip, e["nama"], tmp, maks_total - total
             )
         except BatasTotalError:
             yield {"tipe": "berhenti",
@@ -414,7 +557,6 @@ def _iter_7z(path_arsip: str, tmp: Path, maks_berkas: int, maks_total: int):
                              f"({_label_ukuran(maks_total)}) tercapai"}
             return
         total += ditulis
-        jumlah += 1
         yield {"tipe": "berkas", "rel": rel, "path": str(tmp),
                "ukuran": ditulis}
 

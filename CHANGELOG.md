@@ -2,6 +2,11 @@
 
 Semua perubahan penting proyek ini dicatat di berkas ini.
 
+## [0.12.26] - 2026-12-01
+
+### Diperbaiki
+- Ekstrak .rar/.7z tidak lagi menjalankan satu proses 7z per entri untuk arsip kecil-sedang: arsip yang seluruh entrinya layak dan total terdeklarasinya ≤512 MB kini diekstrak SEKALI jalan (mode batch) — pada arsip solid cara lama berbiaya O(n²) karena tiap entri memaksa dekompresi ulang. Ukuran direktori hasil dipantau selama proses berjalan (melewati batas total → proses dibunuh), dan arsip besar/bercampur entri lewati tetap memakai jalur per entri yang aman seperti semula (issue #22).
+
 ## [0.12.25] - 2026-12-01
 
 ### Diperbaiki
