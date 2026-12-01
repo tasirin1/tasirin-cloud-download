@@ -2,6 +2,11 @@
 
 Semua perubahan penting proyek ini dicatat di berkas ini.
 
+## [0.12.45] - 2026-12-01
+
+### Diperbaiki
+- Build Docker kini reprodusibel: base image dipin ke digest dan semua dependensi Python dipin ke versi persis yang lolos uji (sebelumnya semua rentang >=) (issue #41).
+
 ## [0.12.44] - 2026-12-01
 
 ### Diperbaiki

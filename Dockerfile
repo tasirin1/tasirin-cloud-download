@@ -1,4 +1,5 @@
-FROM python:3.12-slim
+# Base image dipin ke digest (issue #41) — tag 3.12-slim per 2026-12-01.
+FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
 
 # 7-Zip (biner `7z`) untuk ekstrak arsip .rar/.7z di File Manager;
 # ffmpeg untuk menggabungkan video+audio terpisah dari yt-dlp jadi MP4.
