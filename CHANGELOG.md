@@ -2,6 +2,11 @@
 
 Semua perubahan penting proyek ini dicatat di berkas ini.
 
+## [0.12.38] - 2026-12-01
+
+### Diperbaiki
+- Fungsi JS kirimForm File Manager tidak lagi diduplikasi di dua skrip: kini satu definisi global yang dipakai bersama oleh sheet aksi baris dan mode batch (issue #34).
+
 ## [0.12.37] - 2026-12-01
 
 ### Diperbaiki

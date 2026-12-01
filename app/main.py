@@ -2171,6 +2171,20 @@ _LEMBAR_FS = (
     "Batal</button></div></div>"
 )
 
+# Definisi TUNGGAL kirimForm sebagai global window (issue #34): dulu
+# fungsi ini diduplikasi persis di _SKRIP_FS dan _skrip_fs2 — keduanya
+# IIFE terpisah, jadi tidak bisa saling memakai. Kini satu definisi
+# global yang dicetak sekali di halaman /files sebelum kedua skrip
+# itu; pemanggilan kirimForm(...) di dalam IIFE naik ke global ini.
+_JS_KIRIM_FORM = (
+    "<script>window.kirimForm=function(action,fields){"
+    "var f=document.createElement('form');"
+    "f.method='post';f.action=action;"
+    "for(var k in fields){var i=document.createElement('input');"
+    "i.type='hidden';i.name=k;i.value=fields[k];f.appendChild(i)}"
+    "document.body.appendChild(f);f.submit()};</script>"
+)
+
 _SKRIP_FS = (
     "<script>(function(){"
     "var lembar=document.getElementById('lembarFs');if(!lembar)return;"
@@ -2182,12 +2196,6 @@ _SKRIP_FS = (
     f"IKON_PINDAH={_SVG_AKSI_PINDAH!r},"
     f"IKON_SAMPAH={_SVG_AKSI_SAMPAH!r};"
     "function tutup(){lembar.classList.add('hidden')}"
-    "function kirimForm(action,fields){"
-    "var f=document.createElement('form');"
-    "f.method='post';f.action=action;"
-    "for(var k in fields){var i=document.createElement('input');"
-    "i.type='hidden';i.name=k;i.value=fields[k];f.appendChild(i)}"
-    "document.body.appendChild(f);f.submit()}"
     "function buatTombol(ikon,label,bahaya,fn){"
     "var b=document.createElement('button');b.type='button';"
     "if(bahaya)b.className='danger';"
@@ -2316,12 +2324,6 @@ def _skrip_fs2(folder_id: str) -> str:
     return (
         "<script>(function(){"
         f"var INDUK={folder_id!r};"
-        "function kirimForm(action,fields){"
-        "var f=document.createElement('form');"
-        "f.method='post';f.action=action;"
-        "for(var k in fields){var i=document.createElement('input');"
-        "i.type='hidden';i.name=k;i.value=fields[k];f.appendChild(i)}"
-        "document.body.appendChild(f);f.submit()}"
         "function tutupMenu(){var m=document.getElementById('menuMore');"
         "if(m)m.classList.add('hidden');"
         "var l=document.getElementById('latarMenu');"
@@ -2596,6 +2598,7 @@ async def file_manager(request: Request, folder: str = "", pesan: str = ""):
     # Komponen operasi berkas v0.12.0: sheet pilih folder, sheet
     # folder baru, bilah batch, dan JS-nya — tampil di folder kosong
     # maupun berisi (Folder baru tetap berguna di folder kosong).
+    bagian.append(_JS_KIRIM_FORM)
     bagian.append(_lembar_pilih_folder(semua_folder))
     bagian.append(_lembar_folder_baru(folder_id))
     bagian.append(_BILAH_BATCH)
