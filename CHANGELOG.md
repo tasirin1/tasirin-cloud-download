@@ -2,6 +2,11 @@
 
 Semua perubahan penting proyek ini dicatat di berkas ini.
 
+## [0.12.4] - 2026-12-01
+
+### Diperbaiki
+- Job ekstrak tidak lagi memakai satu access token untuk seluruh proses: token Google berumur ±1 jam, jadi setiap operasi Drive (buat folder, buka sesi unggah) kini mengambil token segar sendiri-sendiri — job ekstrak berjam-jam tidak lagi mati 401 di tengah (issue #1). Jalur video terverifikasi aman tanpa perubahan: tokennya memang diambil tepat sebelum dipakai.
+
 ## [0.12.3] - 2026-12-01
 
 ### Diperbaiki

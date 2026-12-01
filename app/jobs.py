@@ -20,7 +20,7 @@ from . import drive, ekstrak, video
 
 USER_AGENT = (
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
-    "(KHTML, like Gecko) Chrome/126.0 Safari/537.36 TasirinCloudDownload/0.12.3"
+    "(KHTML, like Gecko) Chrome/126.0 Safari/537.36 TasirinCloudDownload/0.12.4"
 )
 
 MAKS_PARALEL = 2
@@ -275,6 +275,12 @@ async def _proses_ekstrak(job: Job):
     ) as client:
         access_token = await drive.ambil_access_token(client)
 
+        # Token awal ini hanya untuk unduh arsip sumber (auth diperiksa
+        # di awal aliran). Semua operasi Drive SESUDAHNYA mengambil
+        # token segar sendiri-sendiri — token Google berumur ±1 jam,
+        # jadi token yang sama tidak boleh dipakai sepanjang job
+        # ekstrak yang bisa berjalan berjam-jam (issue #1).
+
         # Metadata arsip (dari API) untuk ukuran total tahap unduh.
         info = await drive.ambil_info_berkas(job.arsip_id)
         ukuran = info.get("size")
@@ -309,7 +315,8 @@ async def _proses_ekstrak(job: Job):
                 induk_rel, _, nama = rel_dir.rpartition("/")
                 induk_id = await pastikan_subfolder(induk_rel)
                 baru = await drive.buat_folder(
-                    client, access_token, nama, induk_id
+                    client, await drive.ambil_access_token(client),
+                    nama, induk_id,
                 )
                 cache_subfolder[rel_dir] = baru
                 return baru
@@ -325,7 +332,8 @@ async def _proses_ekstrak(job: Job):
                 nonlocal folder_hasil, berhasil
                 if folder_hasil is None:
                     folder_hasil = await drive.buat_folder(
-                        client, access_token, nama_folder, job.folder_induk
+                        client, await drive.ambil_access_token(client),
+                        nama_folder, job.folder_induk,
                     )
                     drive.batalkan_cache_folder()
                     cache_subfolder[""] = folder_hasil
@@ -334,7 +342,7 @@ async def _proses_ekstrak(job: Job):
                 try:
                     await drive.unggah_berkas_lokal(
                         client,
-                        access_token,
+                        await drive.ambil_access_token(client),
                         path_lokal,
                         nama_berkas,
                         tujuan_id,
