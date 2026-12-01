@@ -2,6 +2,11 @@
 
 Semua perubahan penting proyek ini dicatat di berkas ini.
 
+## [0.12.46] - 2026-12-01
+
+### Diperbaiki
+- README diselaraskan dengan aplikasi sekarang: tabbar 3 tab (Keluar sudah pindah ke menu titik-tiga), posisi menu titik-tiga File Manager di bawah bar breadcrumb, dan tema gelap sebagai rupa bawaan (issue #42).
+
 ## [0.12.45] - 2026-12-01
 
 ### Diperbaiki

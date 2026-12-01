@@ -8,7 +8,7 @@ di disk maupun memori server — yang dibuffer hanya satu potongan (±4 MB).
 UI Bahasa Indonesia dengan struktur tampilan yang meniru **remote web
 Tasirin Download Manager** (topbar lengket, bilah tab bawah, kartu item
 radius 16px, bottom sheet formulir, palet biru `#1565C0` di atas latar
-`#F2F4F8`, lencana status semantik, tema gelap mengikuti sistem),
+`#F2F4F8`, lencana status semantik, tema gelap sebagai rupa bawaan),
 **dioptimalkan untuk HP**
 (mobile-first: target sentuh besar, teks formulir 16px, tanpa scroll
 horizontal, tanpa framework CSS/JS eksternal). Dibangun dengan Python +
@@ -59,8 +59,10 @@ FastAPI.
   Download Manager baris demi baris (v0.9.0): token warna terang +
   gelap dan nilai CSS komponen identik dengan acuan (terverifikasi
   skrip perbandingan selector), topbar lengket dengan merek + chip
-  status Drive + menu titik-tiga berbackdrop, bilah tab bawah (Unduh /
-  File Manager / Galeri / Keluar), strip kategori yang kini
+  status Drive + menu titik-tiga berbackdrop di baris sendiri di
+  bawah topbar, bilah tab bawah 3 tab (Unduh / File Manager /
+  Galeri — Keluar pindah ke menu titik-tiga sejak v0.11.0), strip
+  kategori yang kini
   **penyaring beneran** (ketuk Aktif/Selesai/Gagal untuk menyaring
   daftar tugas; ketuk sekali lagi untuk kembali ke semua), daftar
   tugas pola kartu item beraksen status dengan ikon berkas SVG acuan,
@@ -77,7 +79,7 @@ FastAPI.
   sama persis.
 - **Tema mengikuti mekanisme remote web**: atribut `data-theme` di
   `<html>`, diatur tombol **Tema** (Otomatis / Terang / Gelap) di menu
-  titik-tiga topbar, tersimpan di localStorage. Rupa bawaan adalah
+  titik-tiga, tersimpan di localStorage. Rupa bawaan adalah
   **gelap** (seperti tampilan remote web acuan yang dipakai pemilik);
   terang hanya tampil bila dipilih (atau mode Otomatis + sistem
   terang).
@@ -201,9 +203,10 @@ menampilkan isi Google Drive pemilik:
   pilih "Salin…" atau "Pindah…", lalu pilih folder tujuan di sheet
   pilih folder (Root My Drive atau folder mana pun). Salin memakai
   Drive API `files.copy`; pindah memakai `addParents`/`removeParents`.
-- **Folder baru**: menu titik-tiga topbar → "Folder baru" — buat
-  folder di dalam folder yang sedang dibuka.
-- **Multi-seleksi (batch)**: menu titik-tiga topbar → "Pilih banyak"
+- **Folder baru**: menu titik-tiga di bawah bar breadcrumb →
+  "Folder baru" — buat folder di dalam folder yang sedang dibuka.
+- **Multi-seleksi (batch)**: menu titik-tiga di bawah bar breadcrumb
+  → "Pilih banyak"
   menampilkan kotak centang di tiap baris; bilah batch di atas tabbar
   menunjukkan jumlah + total ukuran pilihan dan menyediakan Pilih
   semua, Pindah, Salin, dan Hapus (ke sampah, dengan konfirmasi).
