@@ -2,6 +2,19 @@
 
 Semua perubahan penting proyek ini dicatat di berkas ini.
 
+## [0.10.1] - 2026-12-01
+
+### Diubah
+
+- **Kartu job disamakan ke pola item acuan** (keluhan pengguna dari
+  screenshot: tampilan belum sebagus remote web Download Manager).
+  Tombol pil besar "Buka di Google Drive" di badan kartu dihapus —
+  aksi itu kini tinggal di menu titik-tiga per kartu (`.item-menu-btn`
+  acuan, kanan atas kartu). Baris URL panjang di kartu dihapus (acuan
+  tidak menampilkannya). Meta item selesai kini ringkas pola acuan:
+  lencana status + ukuran akhir saja (sebelumnya "terunduh X ·
+  terunggah Y dari Y" yang bertele-tele).
+
 ## [0.10.0] - 2026-12-01
 
 ### Ditambahkan

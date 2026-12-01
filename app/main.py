@@ -180,12 +180,12 @@ GAYA = """
     overflow-y:auto; background:var(--card); border:1px solid var(--line);
     border-radius:14px; padding:6px; box-shadow:var(--shadow); }
   .more-menu.hidden{ display:none; }
-  .more-menu button{ display:flex; align-items:center; gap:8px;
+  .more-menu button, .more-menu a{ display:flex; align-items:center; gap:8px;
     width:100%; min-height:40px; padding:8px 12px; border:0;
     border-radius:var(--radius-sm); background:transparent;
     color:var(--ink); font-size:13px; font-weight:600; text-align:left;
-    cursor:pointer; }
-  .more-menu button:hover{ background:var(--bg-soft); color:var(--primary); }
+    cursor:pointer; text-decoration:none; box-sizing:border-box; }
+  .more-menu button:hover, .more-menu a:hover{ background:var(--bg-soft); color:var(--primary); }
   .more-menu button .btn-ico{ flex:0 0 auto; }
   .more-menu button.on{ color:var(--primary); }
   .menu-backdrop{ position:fixed; inset:0; z-index:59;
@@ -1121,6 +1121,26 @@ def _tabbar(aktif: str) -> str:
     )
 
 
+_SKRIP_MENU_ITEM = (
+    # Delegasi klik menu titik-tiga per kartu job (.item-menu-btn):
+    # ketuk tombol membuka/menutup menunya; ketuk di luar menutup semua.
+    "<script>(function(){"
+    "function tutupSemua(kecuali){"
+    "document.querySelectorAll('.item-menu-btn').forEach(function(b){"
+    "var m=b.parentElement.querySelector('.more-menu');"
+    "if(m&&m!==kecuali){m.classList.add('hidden');"
+    "b.setAttribute('aria-expanded','false')}})}"
+    "document.addEventListener('click',function(e){"
+    "var b=e.target.closest('.item-menu-btn');"
+    "if(b){var m=b.parentElement.querySelector('.more-menu');"
+    "if(m){var buka=m.classList.contains('hidden');tutupSemua(m);"
+    "m.classList.toggle('hidden',!buka);"
+    "b.setAttribute('aria-expanded',buka?'true':'false')}return}"
+    "if(!e.target.closest('.more-wrap'))tutupSemua(null)});"
+    "})();</script>"
+)
+
+
 def halaman(
     judul: str, isi: str, extra_head: str = "", navigasi: str = "",
     fab_sheet: str = "", kelas_wrap: str = "",
@@ -1141,7 +1161,7 @@ def halaman(
         f"<meta name='theme-color' content='#fbfcfe'>{_FAVICON}"
         f"<title>{html.escape(judul)}</title>{GAYA}</head>"
         f"<body>{_SPRITE_APK}{kepala}<div class='{kelas}'><main>{isi}</main>"
-        f"</div>{fab_sheet}{tabbar}</body></html>"
+        f"</div>{fab_sheet}{tabbar}{_SKRIP_MENU_ITEM}</body></html>"
     )
 
 
@@ -1332,34 +1352,36 @@ def kartu_job(daftar_job: list) -> tuple[str, bool]:
                 f"<div class='err'><span class='err-text'>"
                 f"{html.escape(j.error)}</span></div>"
             )
-        aksi = ""
+        # Aksi item tinggal di menu titik-tiga kartu (pola .item-menu-btn
+        # acuan) — bukan tombol pil besar di badan kartu.
+        menu_item = ""
         if j.status == "selesai" and j.tautan_drive:
             label_tautan = (
                 "Buka folder hasil di Google Drive"
                 if j.jenis == "ekstrak" else "Buka di Google Drive"
             )
-            aksi = (
-                "<div class='err-actions'>"
-                f"<a class='item-retry' href='{html.escape(j.tautan_drive)}' "
-                f"target='_blank'>{label_tautan}</a></div>"
+            menu_item = (
+                "<span class='more-wrap'>"
+                "<button class='item-menu-btn' type='button' "
+                "aria-label='Menu item' aria-haspopup='true' "
+                f"aria-expanded='false'>{_SVG_MORE}</button>"
+                "<span class='more-menu hidden'>"
+                f"<a href='{html.escape(j.tautan_drive)}' "
+                f"target='_blank'>{label_tautan}</a>"
+                "</span></span>"
             )
-        detail = (
-            f"terunduh {format_ukuran(j.terunduh)} · "
-            f"terunggah {format_ukuran(j.terunggah)}"
-        )
-        if j.total:
-            detail += f" dari {format_ukuran(j.total)}"
-        if j.status == "jalan" and j.kecepatan:
-            detail += f" · {format_ukuran(int(j.kecepatan))}/dtk"
-        if j.jenis == "ekstrak":
-            sumber = "Ekstrak arsip dari Google Drive"
+        if j.status == "selesai":
+            # Pola meta acuan untuk item selesai: ukuran akhir saja.
+            detail = format_ukuran(j.total or j.terunggah or j.terunduh)
         else:
-            tujuan = (
-                html.escape(j.folder_nama) if j.folder_id else "Root My Drive"
+            detail = (
+                f"terunduh {format_ukuran(j.terunduh)} · "
+                f"terunggah {format_ukuran(j.terunggah)}"
             )
-            if j.folder_id and not j.folder_nama:
-                tujuan = "Folder terpilih"
-            sumber = f"{html.escape(j.url)} · {tujuan}"
+            if j.total:
+                detail += f" dari {format_ukuran(j.total)}"
+            if j.status == "jalan" and j.kecepatan:
+                detail += f" · {format_ukuran(int(j.kecepatan))}/dtk"
         progres = ""
         if j.persen is not None:
             kelas_isi = (
@@ -1392,15 +1414,13 @@ def kartu_job(daftar_job: list) -> tuple[str, bool]:
             "<div class='item-body'>"
             f"<div class='name'><span class='name-txt'>"
             f"{html.escape(nama)}</span>{lencana_tipe}</div>"
-            f"{err}{aksi}"
-            "</div></div>"
+            f"{err}"
+            f"</div>{menu_item}</div>"
             "<div class='item-sub'>"
             f"<div class='meta'>{lencana_jenis}<span class='badge "
             f"{_BADGE_STATUS.get(j.status, '')}'>{j.status}</span>"
             f"<span>{detail}</span></div>"
             f"{progres}"
-            f"<div class='meta'><span style='word-break:break-all'>"
-            f"{sumber}</span></div>"
             f"{catatan}"
             "</div></div></li>"
         )
