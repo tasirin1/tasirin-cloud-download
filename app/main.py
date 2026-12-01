@@ -1096,6 +1096,11 @@ _SKRIP_TEMA_AWAL = (
     "gelap?'dark':'light');})();</script>"
 )
 
+# PENTING: skrip ini mengikat klik #tombolMore/#tombolTema SAAT ITU JUGA
+# (tanpa menunggu DOMContentLoaded), jadi WAJIB dicetak SESUDAH markup
+# menu di dokumen — halaman() mencetaknya di ujung <body>. Mencetaknya
+# di topbar (posisi lama) membuat titik-tiga mati sejak menu pindah ke
+# isi halaman (regresi v0.12.1, diperbaiki v0.12.3).
 _SKRIP_TEMA = (
     "<script>(function(){"
     "var KEY='tcd_theme',mode='dark';"
@@ -1203,7 +1208,6 @@ def _kepala() -> str:
         "<span class='brand-word'>Tasirin Cloud Download"
         "<small>Unduh ke Google Drive</small></span></a>"
         f"{chip}</div></header>"
-        f"{_SKRIP_TEMA}"
     )
 
 
@@ -1300,7 +1304,7 @@ def halaman(
         f"<meta name='theme-color' content='#fbfcfe'>{_FAVICON}"
         f"<title>{html.escape(judul)}</title>{GAYA}</head>"
         f"<body>{_SPRITE_APK}{kepala}<div class='{kelas}'><main>{baris_menu}{isi}</main>"
-        f"</div>{fab_sheet}{tabbar}{_SKRIP_MENU_ITEM}{_SKRIP_RINGKAS}</body></html>"
+        f"</div>{fab_sheet}{tabbar}{_SKRIP_TEMA}{_SKRIP_MENU_ITEM}{_SKRIP_RINGKAS}</body></html>"
     )
 
 

@@ -2,6 +2,15 @@
 
 Semua perubahan penting proyek ini dicatat di berkas ini.
 
+## [0.12.3] - 2026-12-01
+
+### Diperbaiki
+- Tombol titik-tiga menu utama MATI sejak v0.12.1 (regresi pemindahan
+  posisi): skrip pengikat kliknya tercetak di topbar, sebelum tombolnya
+  ada di dokumen, jadi klik tidak pernah terikat. Skrip kini dicetak di
+  ujung body sesudah markup menu — terbukti lewat simulasi klik memakai
+  skrip asli dari HTML (menu membuka dan menutup).
+
 ## [0.12.2] - 2026-12-01
 
 ### Diubah
