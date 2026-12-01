@@ -2,6 +2,11 @@
 
 Semua perubahan penting proyek ini dicatat di berkas ini.
 
+## [0.12.36] - 2026-12-01
+
+### Diperbaiki
+- Route /tambah kini memvalidasi folder tujuan: ID tak berpola Drive atau yang tidak ada di daftar folder diturunkan ke root, bukan diteruskan ke job yang lalu gagal misterius saat unggah (issue #32).
+
 ## [0.12.35] - 2026-12-01
 
 ### Diperbaiki

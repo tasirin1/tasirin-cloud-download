@@ -1881,14 +1881,26 @@ async def tambah_job(
     if url.startswith(("http://", "https://")):
         folder_id = folder_id.strip()
         folder_nama = ""
+        if folder_id and not drive.id_valid(folder_id):
+            # ID folder tak berpola ID Drive = karangan/salah ketik
+            # (issue #32): jangan diteruskan ke job, pakai root saja —
+            # dulu job antre normal lalu gagal misterius saat unggah.
+            folder_id = ""
         if folder_id:
             # Nama folder dicari dari daftar (cache) supaya job menyimpan
-            # id + nama; gagal cari tidak menghalangi job ditambahkan.
+            # id + nama. ID berpola sah tapi TIDAK ada di daftar folder
+            # berarti foldernya tidak ada → turunkan ke root juga.
+            # Daftar gagal dimuat (API bermasalah) = tidak bisa
+            # memverifikasi, ID diteruskan apa adanya seperti dulu.
             try:
+                ketemu = False
                 for f in await drive.daftar_folder():
                     if f["id"] == folder_id:
                         folder_nama = f["name"]
+                        ketemu = True
                         break
+                if not ketemu:
+                    folder_id = ""
             except Exception:
                 folder_nama = ""
         jobs.tambah(url, nama_file, folder_id, folder_nama)
