@@ -2,6 +2,18 @@
 
 Semua perubahan penting proyek ini dicatat di berkas ini.
 
+## [0.11.1] - 2026-12-01
+
+### Diubah
+
+- **Saringan folder Galeri pindah ke menu titik-tiga** (permintaan
+  pengguna dari screenshot Galeri: pengaturan jangan menumpuk di
+  halaman). Formulir pilih folder + tombol Tampilkan di badan halaman
+  dihapus; kini ada bagian "Saring folder" di ujung menu titik-tiga
+  khusus halaman Galeri. Teks keterangan di kaki Galeri (maks 200
+  video, catatan format) ikut dihapus — pola yang sama dengan kaki
+  File Manager di v0.9.1.
+
 ## [0.11.0] - 2026-12-01
 
 ### Ditambah

@@ -181,6 +181,14 @@ GAYA = """
     overflow-y:auto; background:var(--card); border:1px solid var(--line);
     border-radius:14px; padding:6px; box-shadow:var(--shadow); }
   .more-menu.hidden{ display:none; }
+  .more-menu .menu-saring{ padding:6px 4px 2px; margin-top:4px;
+    border-top:1px solid var(--line); }
+  .more-menu .menu-saring label{ display:block; font-size:11px;
+    font-weight:700; color:var(--muted); padding:2px 8px 4px; }
+  .more-menu select{ width:100%; min-height:40px; padding:8px 10px;
+    border:1px solid var(--line); border-radius:var(--radius-sm);
+    background:var(--bg-soft); color:var(--ink); font-size:13px;
+    box-sizing:border-box; margin-bottom:6px; }
   .more-menu button, .more-menu a{ display:flex; align-items:center; gap:8px;
     width:100%; min-height:40px; padding:8px 12px; border:0;
     border-radius:var(--radius-sm); background:transparent;
@@ -762,10 +770,6 @@ GAYA = """
     word-break:break-all; }
   .gagal{ color:var(--red); }
   .selesai{ color:var(--green); }
-  .gal-saring{ display:flex; gap:8px; align-items:center;
-    margin:4px 0 12px; }
-  .gal-saring select{ flex:1; width:auto; }
-  .gal-saring button{ flex:0 0 auto; }
   .gal-date{ font-size:11px; color:var(--muted); white-space:nowrap; }
   .pemutar video{ width:100%; max-height:70vh; background:#000;
     border-radius:12px; display:block; margin-top:8px; }
@@ -1077,7 +1081,7 @@ _SKRIP_TEMA = (
 )
 
 
-def _kepala() -> str:
+def _kepala(menu_extra: str = "") -> str:
     """Topbar lengket (pola .topbar/.brand acuan): merek di kiri, chip
     status Drive (.srv-chip terhubung / .ro-chip belum), lalu menu
     titik-tiga (.more-wrap acuan) berisi tombol Tema."""
@@ -1117,6 +1121,7 @@ def _kepala() -> str:
         "<form method='post' action='/job/bersihkan'>"
         f"<button type='submit'>{label_bersih}</button></form>"
         f"{item_keluar}"
+        f"{menu_extra}"
         "</div>"
         "<div id='latarMenu' class='menu-backdrop'></div>"
         "</div>"
@@ -1197,13 +1202,14 @@ _SKRIP_RINGKAS = (
 
 def halaman(
     judul: str, isi: str, extra_head: str = "", navigasi: str = "",
-    fab_sheet: str = "", kelas_wrap: str = "",
+    fab_sheet: str = "", kelas_wrap: str = "", menu_extra: str = "",
 ) -> HTMLResponse:
     """Bungkus halaman. navigasi: '' (tanpa kepala/tab), 'unduh',
     'files', 'galeri'. fab_sheet: HTML tombol melayang + sheet (khusus
     halaman Unduh). kelas_wrap: kelas tambahan .wrap (galeri memakai
-    'gal-wrap' acuan, max-width 1200px)."""
-    kepala = _kepala() if navigasi else ""
+    'gal-wrap' acuan, max-width 1200px). menu_extra: item tambahan di
+    ujung menu titik-tiga topbar (mis. saringan folder Galeri)."""
+    kepala = _kepala(menu_extra) if navigasi else ""
     tabbar = _tabbar(navigasi) if navigasi else ""
     kelas = f"wrap {kelas_wrap}".strip()
     return HTMLResponse(
@@ -2306,6 +2312,17 @@ async def galeri(request: Request, folder: str = "", tonton: str = ""):
     except Exception:
         pass  # pemilih folder gagal dimuat — daftar tetap tampil semua
 
+    # Saringan folder tinggal di menu titik-tiga topbar (permintaan
+    # pengguna: pengaturan jangan menumpuk di halaman).
+    menu_saring = (
+        "<form class='menu-saring' method='get' action='/galeri'>"
+        "<label for='saringFolder'>Saring folder</label>"
+        "<select id='saringFolder' name='folder'>"
+        + "".join(opsi_folder)
+        + "</select>"
+        "<button type='submit'>Tampilkan</button></form>"
+    )
+
     try:
         video = await drive.daftar_video(BATAS_VIDEO_GALERI)
     except Exception as e:
@@ -2316,6 +2333,7 @@ async def galeri(request: Request, folder: str = "", tonton: str = ""):
         return halaman(
             "Galeri — Tasirin Cloud Download",
             "".join(bagian), navigasi="galeri", kelas_wrap="gal-wrap",
+            menu_extra=menu_saring,
         )
 
     if folder_id:
@@ -2329,14 +2347,6 @@ async def galeri(request: Request, folder: str = "", tonton: str = ""):
         "kamu</span></div>"
         f"<span class='count'>{len(video)} video</span></div>"
     )
-    bagian.append(
-        "<form class='gal-saring' method='get' action='/galeri'>"
-        "<select name='folder' aria-label='Saring folder'>"
-        + "".join(opsi_folder)
-        + "</select>"
-        "<button class='pill' type='submit'>Tampilkan</button></form>"
-    )
-
     if not video:
         bagian.append(
             "<div class='gal-grid'><div class='empty'>"
@@ -2352,16 +2362,10 @@ async def galeri(request: Request, folder: str = "", tonton: str = ""):
             + "".join(_sel_galeri(v, folder_id) for v in video)
             + "</div>"
         )
-    bagian.append(
-        "<p class='kecil'>Menampilkan maksimal "
-        f"{BATAS_VIDEO_GALERI} video terbaru. Format yang bisa "
-        "diputar tergantung browser: MP4 dan WebM paling aman; MKV/AVI "
-        "mungkin tidak bisa diputar di browser — berkas seperti itu "
-        "tetap bisa diunduh lewat File Manager.</p>"
-    )
     return halaman(
         "Galeri — Tasirin Cloud Download",
         "".join(bagian), navigasi="galeri", kelas_wrap="gal-wrap",
+        menu_extra=menu_saring,
     )
 
 
