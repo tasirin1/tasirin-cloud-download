@@ -406,3 +406,111 @@ async def pindah_ke_sampah(file_id: str) -> None:
         )
         resp.raise_for_status()
     batalkan_cache_folder()
+
+
+# ---------- Galeri video: daftar + streaming putar ----------
+
+async def daftar_video(batas: int = 200) -> list[dict]:
+    """Daftar berkas video (mimeType video/*) di SELURUH Drive pemilik,
+    terbaru dulu, maksimal `batas` entri.
+
+    Tiap entri: {"id", "name", "mimeType", "size" (int|None),
+    "modifiedTime", "parents"}. Mengembalikan [] bila Drive belum
+    terhubung; pengecualian API dibiarkan naik ke pemanggil.
+    """
+    if not terhubung():
+        return []
+    hasil: list[dict] = []
+    async with httpx.AsyncClient(timeout=30) as client:
+        token = await ambil_access_token(client)
+        page_token = ""
+        while len(hasil) < batas:
+            params = {
+                "q": "mimeType contains 'video/' and trashed=false",
+                "fields": "nextPageToken,files(id,name,mimeType,size,"
+                "modifiedTime,parents)",
+                "pageSize": "100",
+                "orderBy": "modifiedTime desc",
+            }
+            if page_token:
+                params["pageToken"] = page_token
+            resp = await client.get(
+                FILES_URL,
+                params=params,
+                headers={"Authorization": f"Bearer {token}"},
+            )
+            resp.raise_for_status()
+            data = resp.json()
+            for f in data.get("files", []):
+                ukuran = f.get("size")
+                hasil.append(
+                    {
+                        "id": f["id"],
+                        "name": f.get("name", ""),
+                        "mimeType": f.get("mimeType", ""),
+                        "size": int(ukuran) if ukuran and ukuran.isdigit()
+                        else None,
+                        "modifiedTime": f.get("modifiedTime", ""),
+                        "parents": f.get("parents") or [],
+                    }
+                )
+            page_token = data.get("nextPageToken", "")
+            if not page_token:
+                break
+    return hasil[:batas]
+
+
+class AliranMedia:
+    """Aliran unduh media Drive yang sudah terbuka (streaming).
+
+    Membungkus klien httpx + respons streaming alt=media: pemanggil
+    membaca status/header, mengiterasi byte lewat iter_bytes(), lalu
+    WAJIB memanggil tutup() agar sambungan dikembalikan.
+    """
+
+    def __init__(self, client: httpx.AsyncClient, resp: httpx.Response):
+        self._client = client
+        self._resp = resp
+        self.status = resp.status_code
+        self.headers = resp.headers
+
+    async def iter_bytes(self, ukuran: int = 256 * 1024):
+        """Iterasi isi respons per potongan (tidak ditampung di memori)."""
+        async for potongan in self._resp.aiter_bytes(ukuran):
+            yield potongan
+
+    async def tutup(self):
+        await self._resp.aclose()
+        await self._client.aclose()
+
+
+async def buka_media(file_id: str, range_header: str = "") -> AliranMedia:
+    """Buka aliran unduh berkas Drive (alt=media) untuk diputar.
+
+    Header Range dari browser diteruskan apa adanya ke Drive, jadi
+    jawaban parsial 206 + Content-Range datang dari Drive sendiri dan
+    pemutar bisa lompat posisi (seek). Isi tidak pernah dimuat utuh
+    ke memori/disk server — dibaca per potongan oleh pemanggil.
+    """
+    if not id_valid(file_id):
+        raise ValueError("ID berkas tidak valid.")
+    client = httpx.AsyncClient(
+        timeout=httpx.Timeout(connect=30.0, read=180.0, write=30.0,
+                              pool=30.0)
+    )
+    try:
+        token = await ambil_access_token(client)
+        headers = {"Authorization": f"Bearer {token}"}
+        if range_header:
+            headers["Range"] = range_header
+        req = client.build_request(
+            "GET",
+            f"{FILES_URL}/{file_id.strip()}",
+            params={"alt": "media"},
+            headers=headers,
+        )
+        resp = await client.send(req, stream=True)
+    except Exception:
+        await client.aclose()
+        raise
+    return AliranMedia(client, resp)

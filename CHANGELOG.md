@@ -2,6 +2,50 @@
 
 Semua perubahan penting proyek ini dicatat di berkas ini.
 
+## [0.8.0] - 2026-12-01
+
+### Diperbaiki
+
+- **Pilihan folder tujuan kini terkunci sesudah refresh.** Keluhan
+  pengguna: folder di formulir tambah unduhan diganti, halaman
+  di-refresh, pilihan kembali ke "Root My Drive". Pilihan terakhir
+  sekarang disimpan di localStorage browser (`tcd_folder`) tiap
+  select diganti dan dipulihkan saat halaman dimuat — hanya bila
+  foldernya masih ada di daftar opsi; localStorage kosong/gagal →
+  pilihan awal dari server tetap berlaku seperti sebelumnya.
+
+### Diubah
+
+- **Tema disamakan ke mekanisme remote web acuan.** Blok tema gelap
+  `@media (prefers-color-scheme)` (bawaan v0.5.0) dicabut: halaman
+  tidak lagi tampil gelap sendiri mengikuti mode gelap HP. Tema kini
+  persis pola acuan — atribut `data-theme` di `<html>` dengan token
+  gelap yang sama, diatur tombol **Tema** (Otomatis / Terang /
+  Gelap) di menu titik-tiga topbar, tersimpan di localStorage
+  (`tcd_theme`), dengan skrip awal di `<head>` agar tidak kedip.
+  Rupa bawaan = **terang** biru-putih seperti acuan. Seluruh token
+  warna terang/gelap terverifikasi identik dengan acuan (selain
+  token `--mm-*` pemutar media acuan yang tidak dipakai di sini).
+
+### Ditambah
+
+- **Galeri video** (tab baru di tabbar: Unduh / File Manager /
+  Galeri / Keluar; ikon tab persis ikon Gallery acuan). Halaman
+  `/galeri` memuat semua berkas video Drive (mimeType `video/*`,
+  terbaru dulu, maks 200, bisa disaring per folder) sebagai petak
+  `.gal-grid`/`.gal-cell`/`.gal-thumb` pola acuan: lencana ekstensi,
+  tombol putar, nama, ukuran, tanggal. Ketuk kartu → pemutar
+  `<video controls>` di halaman yang memutar lewat endpoint
+  streaming sendiri `/galeri/putar/<id>`: server meneruskan header
+  `Range` browser ke Drive (alt=media) dan mengembalikan 206 +
+  `Content-Range` dari Drive, mengalir per potongan 256 KB tanpa
+  menampung berkas di memori/disk. Semua route galeri di balik
+  gerbang login yang sama; `file_id` divalidasi pola ID Drive.
+  Jujur di UI: format yang bisa diputar tergantung browser
+  (MP4/WebM aman; MKV/AVI mungkin tidak) dan kartu tidak memakai
+  gambar mini (thumbnail Drive butuh token, tidak bisa ditautkan
+  langsung).
+
 ## [0.7.0] - 2026-12-01
 
 ### Ditambah

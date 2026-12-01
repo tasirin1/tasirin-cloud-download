@@ -6,9 +6,13 @@ Tasirin Download Manager (remote.src.html): topbar lengket .topbar/.brand,
 bilah tab bawah .tabbar/.tab, strip ringkasan .cat-strip, daftar item
 ul.list > li.item > .swipe-content (.item-top + .item-sub), formulir
 tambah unduhan sebagai bottom sheet .sheet/.add-sheet yang dibuka tombol
-melayang .fab, dan File Manager .fs-sticky/.fs-path/.fs-row/.fs-ico.
-Mobile-first, tanpa framework CSS/JS eksternal (JS sebaris kecil hanya
-untuk membuka/menutup sheet).
+melayang .fab, File Manager .fs-sticky/.fs-path/.fs-row/.fs-ico, dan
+Galeri video .gal-grid/.gal-cell/.gal-thumb. Tema mengikuti mekanisme
+acuan: atribut data-theme di <html> dari tombol Tema (Otomatis/Terang/
+Gelap di localStorage), BUKAN prefers-color-scheme — rupa bawaan terang.
+Pilihan folder tujuan juga disimpan di localStorage agar terkunci
+sesudah refresh. Mobile-first, tanpa framework CSS/JS eksternal (JS
+sebaris kecil untuk sheet, menu tema, dan persistensi pilihan).
 """
 
 import hashlib
@@ -20,7 +24,9 @@ from datetime import datetime
 from urllib.parse import quote
 
 from fastapi import FastAPI, Form, Request
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import (
+    HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse,
+)
 
 from . import drive, ekstrak, jobs
 
@@ -69,59 +75,79 @@ GAYA = """
     --topbar-bg:#fbfcfe; --tabbar-bg:#fbfcfe;
     --track:#e9edf5; --hover-soft:#e3e8f4;
   }
-  @media (prefers-color-scheme:dark){
-    :root{
-      color-scheme:dark;
-      --bg:#0A0F24; --bg-soft:#0D1738; --card:#141E3D; --ink:#EAF0FF;
-      --muted:#93A5CC; --primary:#42A5F5; --primary-2:#90CAF9;
-      --primary-soft:#16265C; --grad:#1E88E5;
-      --grad-shadow:rgba(30,136,229,.35);
-      --accent:#ff922b; --accent-soft:#3a2410;
-      --focus:#ff922b; --focus-ring:#3a2410;
-      --green-line:rgba(102,187,106,.45); --primary-line:rgba(66,165,245,.4);
-      --amber-line:rgba(255,202,40,.45); --red-line:rgba(229,115,115,.45);
-      --green:#66BB6A; --green-bg:#0B2E22;
-      --red:#E57373; --red-bg:#33181C;
-      --amber:#FFCA28; --amber-bg:#33270E;
-      --blue-bg:#16265C; --line:#2A3757; --field-line:#64769F;
-      --shadow-sm:0 1px 2px rgba(0,0,0,.25);
-      --shadow:0 1px 2px rgba(0,0,0,.3),0 10px 28px rgba(0,0,0,.45);
-      --shadow-lg:0 8px 28px rgba(0,0,0,.5);
-      --shadow-up:0 -12px 32px rgba(0,0,0,.5);
-      --topbar-bg:#0D1738; --tabbar-bg:#0D1738;
-      --track:#1E2A4A; --hover-soft:#1B2748;
-    }
-    body{background:linear-gradient(180deg,var(--primary-soft),
-      var(--bg-soft) 45%,var(--bg));background-attachment:fixed}
-    .pill.primary{background:#1565C0}
-    .tab.on .tab-ico{color:#212121}
-    .btn-main,.btn-main:hover{color:#212121}
-    .bar>i{background:linear-gradient(90deg,#42A5F5,var(--primary-2))}
-    .f-type{background:rgba(120,130,160,.16);color:var(--muted);
-      border-color:var(--line)}
-    .f-type.t-video{background:rgba(21,101,192,.25);color:#90CAF9;
-      border-color:rgba(21,101,192,.5)}
-    .f-type.t-audio{background:rgba(2,119,189,.22);color:#4FC3F7;
-      border-color:rgba(2,119,189,.45)}
-    .f-type.t-img{background:rgba(0,131,143,.22);color:#4DD0E1;
-      border-color:rgba(0,131,143,.45)}
-    .f-type.t-apk{background:rgba(30,136,229,.22);color:#64B5F6;
-      border-color:rgba(30,136,229,.45)}
-    .f-type.t-pdf{background:rgba(217,48,37,.2);color:#ff9d97;
-      border-color:rgba(217,48,37,.45)}
-    .f-type.t-arc{background:rgba(84,110,122,.25);color:#B0BEC5;
-      border-color:rgba(84,110,122,.5)}
-    .f-type.t-doc{background:rgba(21,101,192,.25);color:#90CAF9;
-      border-color:rgba(21,101,192,.5)}
-    .fs-ico-arc{background:rgba(84,110,122,.25);color:#B0BEC5}
-    .fs-ico-pdf{background:rgba(217,48,37,.2);color:#ff9d97}
-    .fs-ico-off,.fs-ico-txt{background:rgba(100,113,140,.22);color:#b6c2d9}
-    .fs-ico-img{background:rgba(0,131,143,.22);color:#4DD0E1}
-    .fs-ico-aud{background:rgba(2,119,189,.22);color:#4FC3F7}
-    .fs-ico-vid{background:rgba(21,101,192,.25);color:#90CAF9}
-    .empty .ico{background:linear-gradient(135deg,var(--primary-soft),
-      var(--hover-soft))}
+  /* Tema gelap mengikuti acuan PERSIS mekanismenya: BUKAN
+     @media (prefers-color-scheme) — acuan memakai atribut
+     data-theme="dark" di <html>, diatur tombol Tema (Otomatis /
+     Terang / Gelap, tersimpan di localStorage). Rupa bawaan halaman
+     adalah TERANG seperti acuan; gelap hanya tampil bila pengguna
+     memilihnya (atau memilih Otomatis dan sistemnya gelap). */
+  :root[data-theme="dark"]{
+    color-scheme:dark;
+    --bg:#0A0F24; --bg-soft:#0D1738; --card:#141E3D; --ink:#EAF0FF;
+    --muted:#93A5CC; --primary:#42A5F5; --primary-2:#90CAF9;
+    --primary-soft:#16265C; --grad:#1E88E5;
+    --grad-shadow:rgba(30,136,229,.35);
+    --accent:#ff922b; --accent-soft:#3a2410;
+    --focus:#ff922b; --focus-ring:#3a2410;
+    --green-line:rgba(102,187,106,.45); --primary-line:rgba(66,165,245,.4);
+    --amber-line:rgba(255,202,40,.45); --red-line:rgba(229,115,115,.45);
+    --green:#66BB6A; --green-bg:#0B2E22;
+    --red:#E57373; --red-bg:#33181C;
+    --amber:#FFCA28; --amber-bg:#33270E;
+    --blue-bg:#16265C; --line:#2A3757; --field-line:#64769F;
+    --shadow-sm:0 1px 2px rgba(0,0,0,.25);
+    --shadow:0 1px 2px rgba(0,0,0,.3),0 10px 28px rgba(0,0,0,.45);
+    --shadow-lg:0 8px 28px rgba(0,0,0,.5);
+    --shadow-up:0 -12px 32px rgba(0,0,0,.5);
+    --topbar-bg:#0D1738; --tabbar-bg:#0D1738;
+    --track:#1E2A4A; --hover-soft:#1B2748;
   }
+  :root[data-theme="dark"] body{background:linear-gradient(180deg,
+    var(--primary-soft),var(--bg-soft) 45%,var(--bg));
+    background-attachment:fixed}
+  :root[data-theme="dark"] .pill.primary{background:#1565C0}
+  :root[data-theme="dark"] .tab.on .tab-ico{color:#212121}
+  :root[data-theme="dark"] .btn-main,
+  :root[data-theme="dark"] .btn-main:hover{color:#212121}
+  :root[data-theme="dark"] .bar>i{background:linear-gradient(90deg,
+    #42A5F5,var(--primary-2))}
+  :root[data-theme="dark"] .cat-strip{background:linear-gradient(180deg,
+    rgba(255,255,255,.07),rgba(255,255,255,.03));
+    border-color:rgba(255,255,255,.09);box-shadow:none}
+  :root[data-theme="dark"] .cat-cell.on{background:rgba(255,255,255,.08);
+    box-shadow:inset 0 0 0 1px rgba(255,255,255,.12)}
+  :root[data-theme="dark"] .fs-sticky{background:transparent}
+  :root[data-theme="dark"] .f-type{background:rgba(120,130,160,.16);
+    color:var(--muted);border-color:var(--line)}
+  :root[data-theme="dark"] .f-type.t-video{background:rgba(21,101,192,.25);
+    color:#90CAF9;border-color:rgba(21,101,192,.5)}
+  :root[data-theme="dark"] .f-type.t-audio{background:rgba(2,119,189,.22);
+    color:#4FC3F7;border-color:rgba(2,119,189,.45)}
+  :root[data-theme="dark"] .f-type.t-img{background:rgba(0,131,143,.22);
+    color:#4DD0E1;border-color:rgba(0,131,143,.45)}
+  :root[data-theme="dark"] .f-type.t-apk{background:rgba(30,136,229,.22);
+    color:#64B5F6;border-color:rgba(30,136,229,.45)}
+  :root[data-theme="dark"] .f-type.t-pdf{background:rgba(217,48,37,.2);
+    color:#ff9d97;border-color:rgba(217,48,37,.45)}
+  :root[data-theme="dark"] .f-type.t-arc{background:rgba(84,110,122,.25);
+    color:#B0BEC5;border-color:rgba(84,110,122,.5)}
+  :root[data-theme="dark"] .f-type.t-doc{background:rgba(21,101,192,.25);
+    color:#90CAF9;border-color:rgba(21,101,192,.5)}
+  :root[data-theme="dark"] .fs-ico-arc{background:rgba(84,110,122,.25);
+    color:#B0BEC5}
+  :root[data-theme="dark"] .fs-ico-pdf{background:rgba(217,48,37,.2);
+    color:#ff9d97}
+  :root[data-theme="dark"] .fs-ico-off,
+  :root[data-theme="dark"] .fs-ico-txt{background:rgba(100,113,140,.22);
+    color:#b6c2d9}
+  :root[data-theme="dark"] .fs-ico-img{background:rgba(0,131,143,.22);
+    color:#4DD0E1}
+  :root[data-theme="dark"] .fs-ico-aud{background:rgba(2,119,189,.22);
+    color:#4FC3F7}
+  :root[data-theme="dark"] .fs-ico-vid{background:rgba(21,101,192,.25);
+    color:#90CAF9}
+  :root[data-theme="dark"] .empty .ico{background:linear-gradient(135deg,
+    var(--primary-soft),var(--hover-soft))}
   *{box-sizing:border-box}
   html{-webkit-text-size-adjust:100%;scrollbar-color:var(--line) transparent;
        scrollbar-width:thin}
@@ -172,6 +198,33 @@ GAYA = """
   .ro-chip i.ro-dot{width:8px;height:8px;border-radius:50%;
                     background:var(--red);box-shadow:0 0 0 3px var(--red-bg);
                     flex:0 0 auto}
+  /* ---- Menu titik-tiga topbar (acuan: .more-wrap/.more-btn/.more-menu)
+     Menampung tombol Tema seperti menu "more" acuan. ---- */
+  .more-wrap{position:relative}
+  .more-btn{display:inline-flex;align-items:center;justify-content:center;
+            width:40px;height:40px;padding:0;border-radius:50%;
+            border:1px solid var(--line);background:var(--card);
+            color:var(--muted);font-size:20px;line-height:1;cursor:pointer;
+            transition:color .15s ease,border-color .15s ease,
+            background .15s ease}
+  .more-btn:hover,.more-btn[aria-expanded="true"]{color:var(--primary);
+            border-color:var(--primary);background:var(--primary-soft)}
+  .more-btn svg{width:18px;height:18px}
+  .more-menu{position:absolute;top:calc(100% + 8px);right:0;z-index:60;
+             min-width:200px;max-height:calc(100vh - 80px);overflow-y:auto;
+             background:var(--card);border:1px solid var(--line);
+             border-radius:14px;padding:6px;box-shadow:var(--shadow)}
+  .more-menu.hidden{display:none}
+  .more-menu button{display:flex;align-items:center;gap:8px;width:100%;
+             min-height:40px;padding:8px 12px;border:0;
+             border-radius:var(--radius-sm);background:transparent;
+             color:var(--ink);font-size:13px;font-weight:600;
+             text-align:left;cursor:pointer}
+  .more-menu button:hover{background:var(--bg-soft);color:var(--primary)}
+  .more-menu button .btn-ico{flex:0 0 auto}
+  .btn-ico{display:inline-block;width:18px;height:18px;flex:0 0 auto;
+           vertical-align:-3px}
+  .btn-ico svg{width:18px;height:18px;display:block}
   /* ---- Tombol pill (acuan: .pill/.pill.primary) ---- */
   .pill{display:inline-flex;align-items:center;gap:6px;min-height:40px;
         padding:10px 14px;border-radius:999px;border:1px solid var(--line);
@@ -459,6 +512,74 @@ GAYA = """
   .gagal{color:var(--red)}.selesai{color:var(--green)}
   button:active:not(:disabled),.pill:active,.tab:active{transform:scale(.97)}
   .fs-row:active{transform:scale(.985)}
+  /* ---- Galeri video (acuan: .gal-toolbar/.gal-grid/.gal-cell/
+     .gal-thumb/.gal-info — kelas dan nilai disalin dari acuan) ---- */
+  .wrap.gal-wrap{max-width:1200px}
+  @media (min-width:1400px){
+    .wrap,.topbar-in{max-width:1200px}
+  }
+  .gal-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;
+               margin-bottom:8px}
+  .gal-toolbar h2{margin:0;font-size:17px;font-weight:800;
+                  letter-spacing:-.2px}
+  .page-sub{display:block;font-size:12px;font-weight:500;
+            color:var(--muted);margin-top:1px}
+  .gal-toolbar .count{font-size:12px;color:var(--muted);margin-left:8px}
+  .gal-saring{display:flex;gap:8px;align-items:center;margin:4px 0 12px}
+  .gal-saring select{flex:1;width:auto}
+  .gal-saring button{flex:0 0 auto}
+  .gal-grid{display:grid;grid-template-columns:repeat(auto-fill,
+            minmax(150px,1fr));gap:10px 8px;grid-auto-flow:dense}
+  .gal-grid>.empty{grid-column:1 / -1}
+  @media (min-width:1000px){
+    .gal-grid{grid-template-columns:repeat(5,1fr)}
+  }
+  @media (min-width:1600px){
+    .gal-grid{grid-template-columns:repeat(6,1fr)}
+  }
+  .gal-cell{display:flex;flex-direction:column;background:var(--card);
+            border:1px solid var(--line);border-radius:var(--radius);
+            overflow:hidden;cursor:pointer;text-decoration:none;
+            color:inherit;transition:transform .18s ease,
+            box-shadow .18s ease,opacity .18s ease}
+  @media (hover:hover) and (pointer:fine){
+    .gal-cell:hover{box-shadow:var(--shadow-sm)}
+    .gal-cell:hover .gal-play span{transform:scale(1.08)}
+  }
+  .gal-thumb{position:relative;padding-top:56.25%;background:var(--bg-soft);
+             overflow:hidden}
+  .gal-thumb::after{content:"";position:absolute;left:0;right:0;bottom:0;
+             height:46px;background:linear-gradient(180deg,transparent,
+             rgba(0,0,0,.5));pointer-events:none;z-index:2}
+  .gal-thumb .ext{position:absolute;left:8px;top:8px;z-index:3;
+             padding:3px 8px;border-radius:7px;
+             background:rgba(10,14,26,.82);color:#fff;font-size:10px;
+             font-weight:700;text-transform:uppercase;letter-spacing:.5px;
+             border:1px solid rgba(255,255,255,.14)}
+  .gal-thumb .gal-play{position:absolute;inset:0;z-index:1;display:flex;
+             align-items:center;justify-content:center;
+             background:rgba(0,0,0,.14)}
+  .gal-thumb .gal-play span{width:46px;height:46px;border-radius:50%;
+             background:rgba(255,255,255,.92);box-shadow:var(--shadow-lg);
+             display:flex;align-items:center;justify-content:center;
+             transition:transform .18s ease,background .18s ease}
+  .gal-thumb .gal-play span::before{content:"";width:0;height:0;
+             margin-left:3px;border-top:8px solid transparent;
+             border-bottom:8px solid transparent;
+             border-left:12px solid var(--primary)}
+  .gal-info{padding:12px}
+  .gal-info .n{font-size:13px;font-weight:600;color:var(--ink);
+             line-height:1.35;min-height:2.7em;display:-webkit-box;
+             -webkit-line-clamp:2;-webkit-box-orient:vertical;
+             overflow:hidden;overflow-wrap:anywhere}
+  .gal-meta-row{display:flex;align-items:center;
+             justify-content:space-between;gap:6px;margin-top:5px}
+  .gal-size{font-size:11px;color:var(--muted);white-space:nowrap;
+             overflow:hidden;text-overflow:ellipsis}
+  .gal-date{font-size:11px;color:var(--muted);white-space:nowrap}
+  /* Pemutar video di halaman galeri */
+  .pemutar video{width:100%;max-height:70vh;background:#000;
+             border-radius:12px;display:block;margin-top:8px}
   /* Halaman masuk: merek terpusat di atas kartu */
   .masuk{max-width:420px;margin:6vh auto 0;text-align:center}
   .masuk .brand-mark{width:52px;height:52px;border-radius:14px}
@@ -483,7 +604,7 @@ GAYA = """
   @media (prefers-reduced-motion:reduce){
     .fill,.bar>i{transition:none}
     .sheet:not(.hidden),.sheet:not(.hidden) .sheet-box{animation:none}
-    .tabbar,.fab{transition:none}
+    .tabbar,.fab,.gal-cell{transition:none}
   }
 </style>
 """
@@ -508,6 +629,15 @@ _SVG_TAB_FOLDER = (
     "stroke-width='2' stroke-linecap='round' stroke-linejoin='round'>"
     "<path d='M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1 "
     "-2 2H5a2 2 0 0 1-2-2z'/></svg>"
+)
+
+_SVG_TAB_GALERI = (
+    # Ikon tab Gallery acuan (remote.src.html #tabGallery), apa adanya.
+    "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' "
+    "stroke-width='2' stroke-linecap='round' stroke-linejoin='round'>"
+    "<rect x='3' y='4' width='18' height='16' rx='3'/>"
+    "<circle cx='9' cy='10' r='2'/>"
+    "<path d='M3 17l5-5 3 3 4-4 6 6'/></svg>"
 )
 
 _SVG_TAB_KELUAR = (
@@ -545,6 +675,31 @@ _SVG_KOSONG_FOLDER = (
     "-2 2H5a2 2 0 0 1-2-2z'/></svg>"
 )
 
+_SVG_KOSONG_GALERI = _SVG_TAB_GALERI
+
+_SVG_MORE = (
+    # Ikon titik-tiga vertikal tombol menu topbar acuan (#moreBtn).
+    "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' "
+    "stroke-width='2' stroke-linecap='round'>"
+    "<circle cx='12' cy='5' r='1.5'/><circle cx='12' cy='12' r='1.5'/>"
+    "<circle cx='12' cy='19' r='1.5'/></svg>"
+)
+
+_SVG_MATAHARI = (
+    # Ikon matahari tombol tema acuan (#themeBtn).
+    "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' "
+    "stroke-width='2' stroke-linecap='round'>"
+    "<circle cx='12' cy='12' r='4'/>"
+    "<path d='M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2"
+    "M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4'/></svg>"
+)
+
+_SVG_BULAN = (
+    "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' "
+    "stroke-width='2' stroke-linecap='round' stroke-linejoin='round'>"
+    "<path d='M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z'/></svg>"
+)
+
 _FAVICON = (
     "<link rel='icon' href=\"data:image/svg+xml,%3Csvg "
     "xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E"
@@ -554,9 +709,67 @@ _FAVICON = (
 )
 
 
+# Skrip tema pola acuan (remote.src.html): mode Otomatis/Terang/Gelap
+# disimpan di localStorage 'tcd_theme'; yang diterapkan ke <html>
+# adalah atribut data-theme hasil efektifnya. Skrip awal berjalan di
+# <head> sebelum CSS dilukis supaya tidak ada kedip tema; skrip
+# pendamping di topbar memasang tombol Tema di menu titik-tiga.
+_SKRIP_TEMA_AWAL = (
+    "<script>(function(){var m='light';"
+    "try{m=localStorage.getItem('tcd_theme')||'light'}catch(e){}"
+    "if(m!=='auto'&&m!=='light'&&m!=='dark')m='light';"
+    "var gelap=m==='dark'||(m==='auto'&&window.matchMedia&&"
+    "window.matchMedia('(prefers-color-scheme: dark)').matches);"
+    "document.documentElement.setAttribute('data-theme',"
+    "gelap?'dark':'light');})();</script>"
+)
+
+_SKRIP_TEMA = (
+    "<script>(function(){"
+    "var KEY='tcd_theme',mode='light';"
+    "try{mode=localStorage.getItem(KEY)||'light'}catch(e){}"
+    "if(mode!=='auto'&&mode!=='light'&&mode!=='dark')mode='light';"
+    "var mq=window.matchMedia?window.matchMedia("
+    "'(prefers-color-scheme: dark)'):null;"
+    "var LABEL={auto:'Otomatis',light:'Terang',dark:'Gelap'};"
+    f"var SUN={_SVG_MATAHARI!r},MOON={_SVG_BULAN!r};"
+    "function efektif(){if(mode==='dark')return 'dark';"
+    "if(mode==='light')return 'light';"
+    "return mq&&mq.matches?'dark':'light'}"
+    "function terapkan(){var eff=efektif();"
+    "document.documentElement.setAttribute('data-theme',eff);"
+    "var meta=document.querySelector('meta[name=\"theme-color\"]');"
+    "if(meta)meta.setAttribute('content',"
+    "eff==='dark'?'#0D1738':'#fbfcfe');"
+    "var b=document.getElementById('tombolTema');"
+    "if(b)b.innerHTML='<span class=\"btn-ico\">'+"
+    "(eff==='dark'?MOON:SUN)+'</span> Tema: '+LABEL[mode]}"
+    "var btn=document.getElementById('tombolMore'),"
+    "menu=document.getElementById('menuMore');"
+    "function tutupMenu(){if(menu)menu.classList.add('hidden');"
+    "if(btn)btn.setAttribute('aria-expanded','false')}"
+    "if(btn&&menu){btn.addEventListener('click',function(){"
+    "var buka=menu.classList.toggle('hidden')===false;"
+    "btn.setAttribute('aria-expanded',buka?'true':'false')});"
+    "document.addEventListener('click',function(e){"
+    "if(!menu.classList.contains('hidden')&&"
+    "!e.target.closest('.more-wrap'))tutupMenu()});}"
+    "var tb=document.getElementById('tombolTema');"
+    "if(tb)tb.addEventListener('click',function(){"
+    "mode=mode==='auto'?'light':mode==='light'?'dark':'auto';"
+    "try{localStorage.setItem(KEY,mode)}catch(e){}"
+    "terapkan();tutupMenu()});"
+    "if(mq&&mq.addEventListener)mq.addEventListener('change',"
+    "function(){if(mode==='auto')terapkan()});"
+    "terapkan();"
+    "})();</script>"
+)
+
+
 def _kepala() -> str:
     """Topbar lengket (pola .topbar/.brand acuan): merek di kiri, chip
-    status Drive di kanan (.srv-chip terhubung / .ro-chip belum)."""
+    status Drive (.srv-chip terhubung / .ro-chip belum), lalu menu
+    titik-tiga (.more-wrap acuan) berisi tombol Tema."""
     if drive.terhubung():
         chip = (
             "<span class='srv-chip'><i></i>"
@@ -567,19 +780,29 @@ def _kepala() -> str:
             "<span class='ro-chip'><i class='ro-dot'></i>"
             "<span class='ro-txt'>Drive belum terhubung</span></span>"
         )
+    menu = (
+        "<div class='more-wrap'>"
+        "<button id='tombolMore' class='more-btn' type='button' "
+        "aria-label='Menu lainnya' aria-haspopup='true' "
+        f"aria-expanded='false'>{_SVG_MORE}</button>"
+        "<div id='menuMore' class='more-menu hidden'>"
+        "<button id='tombolTema' type='button'>Tema</button>"
+        "</div></div>"
+    )
     return (
         "<header class='topbar'><div class='topbar-in'>"
         "<a class='brand' href='/' aria-label='Beranda'>"
         f"<span class='brand-mark'>{_SVG_UNDUH}</span>"
         "<span class='brand-word'>Tasirin Cloud Download"
         "<small>Unduh ke Google Drive</small></span></a>"
-        f"{chip}</div></header>"
+        f"{chip}{menu}</div></header>"
+        f"{_SKRIP_TEMA}"
     )
 
 
 def _tabbar(aktif: str) -> str:
     """Bilah tab bawah (pola .tabbar/.tab acuan): Unduh / File Manager /
-    Keluar. Tab adalah tautan karena halaman dirender server."""
+    Galeri / Keluar. Tab adalah tautan karena halaman dirender server."""
     keluar = ""
     if APP_PASSWORD:
         keluar = (
@@ -595,26 +818,34 @@ def _tabbar(aktif: str) -> str:
         f"<a class='tab{' on' if aktif == 'files' else ''}' href='/files'>"
         f"<span class='tab-ico'>{_SVG_TAB_FOLDER}</span>"
         "<span class='tab-lbl'>File Manager</span></a>"
+        f"<a class='tab{' on' if aktif == 'galeri' else ''}' "
+        "href='/galeri'>"
+        f"<span class='tab-ico'>{_SVG_TAB_GALERI}</span>"
+        "<span class='tab-lbl'>Galeri</span></a>"
         f"{keluar}</nav>"
     )
 
 
 def halaman(
     judul: str, isi: str, extra_head: str = "", navigasi: str = "",
-    fab_sheet: str = "",
+    fab_sheet: str = "", kelas_wrap: str = "",
 ) -> HTMLResponse:
-    """Bungkus halaman. navigasi: '' (tanpa kepala/tab), 'unduh', 'files'.
-    fab_sheet: HTML tombol melayang + sheet (khusus halaman Unduh)."""
+    """Bungkus halaman. navigasi: '' (tanpa kepala/tab), 'unduh',
+    'files', 'galeri'. fab_sheet: HTML tombol melayang + sheet (khusus
+    halaman Unduh). kelas_wrap: kelas tambahan .wrap (galeri memakai
+    'gal-wrap' acuan, max-width 1200px)."""
     kepala = _kepala() if navigasi else ""
     tabbar = _tabbar(navigasi) if navigasi else ""
+    kelas = f"wrap {kelas_wrap}".strip()
     return HTMLResponse(
         f"<!doctype html><html lang='id'><head><meta charset='utf-8'>"
+        f"{_SKRIP_TEMA_AWAL}"
         f"{extra_head}"
         f"<meta name='viewport' content='width=device-width,"
         f"initial-scale=1,viewport-fit=cover'>"
         f"<meta name='theme-color' content='#fbfcfe'>{_FAVICON}"
         f"<title>{html.escape(judul)}</title>{GAYA}</head>"
-        f"<body>{kepala}<div class='wrap'><main>{isi}</main>"
+        f"<body>{kepala}<div class='{kelas}'><main>{isi}</main>"
         f"</div>{fab_sheet}{tabbar}</body></html>"
     )
 
@@ -1015,7 +1246,7 @@ def _lembar_tambah(opsi_html: str, catatan_folder: str) -> str:
         "<input type='url' name='url' "
         "placeholder='https://contoh.com/file.zip' required>"
         "<label>Folder tujuan</label>"
-        "<select name='folder_id'>"
+        "<select name='folder_id' id='folderTujuan'>"
         + opsi_html
         + "</select>"
         + catatan_folder
@@ -1051,6 +1282,18 @@ def _lembar_tambah(opsi_html: str, catatan_folder: str) -> str:
         "if(c)c.addEventListener('click',buka);"
         "s.addEventListener('click',function(e){"
         "if(e.target===s)tutup()});"
+        # Pilihan folder tujuan TERKUNCI lintas refresh: simpan ke
+        # localStorage tiap pengguna mengganti select, pulihkan saat
+        # halaman dimuat (hanya bila foldernya masih ada di daftar
+        # opsi). localStorage kosong/gagal → pilihan awal dari server
+        # tetap berlaku seperti sebelumnya.
+        "var sel=document.getElementById('folderTujuan');"
+        "if(sel){try{var simpan=localStorage.getItem('tcd_folder');"
+        "if(simpan!==null){for(var i=0;i<sel.options.length;i++){"
+        "if(sel.options[i].value===simpan){sel.selectedIndex=i;"
+        "break}}}}catch(e){}"
+        "sel.addEventListener('change',function(){"
+        "try{localStorage.setItem('tcd_folder',sel.value)}catch(e){}});}"
         "})();</script>"
     )
 
@@ -1394,3 +1637,217 @@ async def files_hapus(
     except Exception as e:
         pesan = f"Gagal memindahkan ke sampah: {e}"
     return _ke_files(folder, pesan)
+
+
+# ---------- Galeri video ----------
+
+BATAS_VIDEO_GALERI = 200
+
+
+def _sel_galeri(v: dict, folder_id: str) -> str:
+    """Satu kartu video galeri (pola .gal-cell/.gal-thumb/.gal-info
+    acuan): petak 16:9 dengan lencana ekstensi + tombol putar, nama,
+    ukuran, tanggal. Ketuk → halaman galeri dengan pemutar (?tonton=).
+    Tanpa gambar mini: Drive tidak menyediakan thumbnail yang bisa
+    ditautkan langsung tanpa token, jadi petaknya pola acuan tanpa
+    <img> (tombol putar + lencana tetap sama)."""
+    label, _kelas, _emoji = _tipe_berkas(v["name"])
+    tautan = f"/galeri?tonton={html.escape(v['id'])}"
+    if folder_id:
+        tautan += f"&folder={html.escape(folder_id)}"
+    ukuran = format_ukuran(v["size"]) if v["size"] is not None else ""
+    tgl = format_tanggal(v["modifiedTime"])
+    return (
+        f"<a class='gal-cell' href='{tautan}'>"
+        "<div class='gal-thumb'>"
+        f"<span class='ext'>{html.escape(label or 'VIDEO')}</span>"
+        "<span class='gal-play'><span></span></span>"
+        "</div>"
+        "<div class='gal-info'>"
+        f"<div class='n'>{html.escape(v['name'])}</div>"
+        "<div class='gal-meta-row'>"
+        f"<span class='gal-size'>{html.escape(ukuran)}</span>"
+        f"<span class='gal-date'>{html.escape(tgl)}</span>"
+        "</div></div></a>"
+    )
+
+
+@app.get("/galeri", response_class=HTMLResponse)
+async def galeri(request: Request, folder: str = "", tonton: str = ""):
+    if not sudah_login(request):
+        return RedirectResponse("/login", status_code=303)
+
+    bagian = [kartu_peringatan_sandi()]
+    if not drive.terhubung():
+        bagian.append(kartu_drive_belum_terhubung())
+        return halaman(
+            "Galeri — Tasirin Cloud Download",
+            "".join(bagian), navigasi="galeri", kelas_wrap="gal-wrap",
+        )
+
+    folder_id = folder.strip()
+    if folder_id and not drive.id_valid(folder_id):
+        folder_id = ""
+    tonton_id = tonton.strip()
+    if tonton_id and not drive.id_valid(tonton_id):
+        tonton_id = ""
+
+    # Pemutar di puncak halaman bila ada video yang dipilih.
+    if tonton_id:
+        info = None
+        try:
+            info = await drive.ambil_info_berkas(tonton_id)
+        except Exception:
+            info = None
+        if info and str(info.get("mimeType", "")).startswith("video/"):
+            ukuran_info = info.get("size")
+            meta = []
+            if ukuran_info and str(ukuran_info).isdigit():
+                meta.append(format_ukuran(int(ukuran_info)))
+            tgl_info = format_tanggal(info.get("modifiedTime", ""))
+            if tgl_info:
+                meta.append(tgl_info)
+            bagian.append(
+                "<div class='kartu pemutar'>"
+                f"<h2>{html.escape(info.get('name', ''))}</h2>"
+                f"<video controls preload='metadata' playsinline "
+                f"src='/galeri/putar/{html.escape(tonton_id)}'></video>"
+                f"<div class='meta'><span>"
+                f"{html.escape(' · '.join(meta))}</span></div>"
+                "<p class='kecil'>Video diputar streaming dari Google "
+                "Drive lewat server ini (bisa lompat posisi). Bila "
+                "browser tidak bisa memutar formatnya, unduh berkasnya "
+                "lewat File Manager.</p>"
+                "</div>"
+            )
+        else:
+            bagian.append(
+                "<div class='kartu peringatan'>Video yang dipilih "
+                "tidak ditemukan atau bukan berkas video.</div>"
+            )
+
+    # Pemilih folder sederhana (opsional): saring daftar ke satu folder.
+    opsi_folder = [
+        f"<option value=''{'' if folder_id else ' selected'}>"
+        "Semua folder</option>"
+    ]
+    try:
+        for f in await drive.daftar_folder():
+            terpilih = " selected" if f["id"] == folder_id else ""
+            opsi_folder.append(
+                f"<option value='{html.escape(f['id'])}'{terpilih}>"
+                f"📁 {html.escape(f['name'])}</option>"
+            )
+    except Exception:
+        pass  # pemilih folder gagal dimuat — daftar tetap tampil semua
+
+    try:
+        video = await drive.daftar_video(BATAS_VIDEO_GALERI)
+    except Exception as e:
+        bagian.append(
+            "<p><span class='gagal'>Daftar video gagal dimuat: "
+            f"{html.escape(str(e))}</span></p>"
+        )
+        return halaman(
+            "Galeri — Tasirin Cloud Download",
+            "".join(bagian), navigasi="galeri", kelas_wrap="gal-wrap",
+        )
+
+    if folder_id:
+        video = [
+            v for v in video if folder_id in (v.get("parents") or [])
+        ]
+
+    bagian.append(
+        "<div class='gal-toolbar'><div><h2>Galeri Video</h2>"
+        "<span class='page-sub'>Semua video di Google Drive "
+        "kamu</span></div>"
+        f"<span class='count'>{len(video)} video</span></div>"
+    )
+    bagian.append(
+        "<form class='gal-saring' method='get' action='/galeri'>"
+        "<select name='folder' aria-label='Saring folder'>"
+        + "".join(opsi_folder)
+        + "</select>"
+        "<button class='pill' type='submit'>Tampilkan</button></form>"
+    )
+
+    if not video:
+        bagian.append(
+            "<div class='gal-grid'><div class='empty'>"
+            f"<div class='ico'>{_SVG_KOSONG_GALERI}</div>"
+            "<div class='t'>Belum ada video</div>"
+            "<div class='s'>Tidak ada berkas video di Google Drive "
+            "kamu" + (" pada folder ini." if folder_id else ".")
+            + "</div></div></div>"
+        )
+    else:
+        bagian.append(
+            "<div class='gal-grid'>"
+            + "".join(_sel_galeri(v, folder_id) for v in video)
+            + "</div>"
+        )
+    bagian.append(
+        "<p class='kecil'>Menampilkan maksimal "
+        f"{BATAS_VIDEO_GALERI} video terbaru. Format yang bisa "
+        "diputar tergantung browser: MP4 dan WebM paling aman; MKV/AVI "
+        "mungkin tidak bisa diputar di browser — berkas seperti itu "
+        "tetap bisa diunduh lewat File Manager.</p>"
+    )
+    return halaman(
+        "Galeri — Tasirin Cloud Download",
+        "".join(bagian), navigasi="galeri", kelas_wrap="gal-wrap",
+    )
+
+
+@app.get("/galeri/putar/{file_id}")
+async def galeri_putar(request: Request, file_id: str):
+    """Streaming putar video: teruskan permintaan ke Drive (alt=media)
+    dengan header Range dari browser, jawab dengan status + header
+    Drive (206 + Content-Range untuk potongan, 200 utuh). Isi mengalir
+    per potongan — tidak ditampung di memori/disk server."""
+    if not sudah_login(request):
+        return RedirectResponse("/login", status_code=303)
+    if not drive.id_valid(file_id):
+        return JSONResponse(
+            {"error": "ID berkas tidak valid."}, status_code=400
+        )
+    if not drive.terhubung():
+        return JSONResponse(
+            {"error": "Google Drive belum terhubung."}, status_code=503
+        )
+    range_header = request.headers.get("range", "")
+    try:
+        aliran = await drive.buka_media(file_id, range_header)
+    except Exception as e:
+        return JSONResponse(
+            {"error": f"Gagal membuka video dari Drive: {e}"},
+            status_code=502,
+        )
+    if aliran.status not in (200, 206):
+        status = aliran.status
+        await aliran.tutup()
+        return JSONResponse(
+            {"error": f"Drive menjawab {status}."},
+            status_code=416 if status == 416 else 502,
+        )
+
+    async def isi():
+        try:
+            async for potongan in aliran.iter_bytes():
+                yield potongan
+        finally:
+            await aliran.tutup()
+
+    headers = {"Accept-Ranges": "bytes"}
+    for kunci in ("Content-Length", "Content-Range"):
+        nilai = aliran.headers.get(kunci)
+        if nilai:
+            headers[kunci] = nilai
+    return StreamingResponse(
+        isi(),
+        status_code=aliran.status,
+        headers=headers,
+        media_type=aliran.headers.get("Content-Type")
+        or "application/octet-stream",
+    )

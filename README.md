@@ -29,19 +29,41 @@ FastAPI.
 - Folder tujuan dipilih dari **dropdown** di formulir — daftar semua
   folder pemilik dibaca dari Drive API (di-cache ±5 menit), bukan
   mengetik ID. Env `DRIVE_FOLDER_ID` hanya menjadi pilihan awal.
+  Pilihan terakhir pengguna **terkunci lintas refresh**: disimpan di
+  localStorage browser dan dipulihkan saat halaman dimuat (bila
+  foldernya masih ada di daftar); localStorage kosong → pilihan awal
+  dari server yang berlaku.
 - Nama file **terdeteksi otomatis**: dari header `Content-Disposition`
   server sumber, atau dari nama di URL; kolom nama file manual tetap
   menang bila diisi.
 - **File Manager** (halaman `/files`): jelajahi isi Google Drive,
   ekstrak arsip langsung di server, unduh, dan pindahkan berkas ke
   sampah — lihat bagian File Manager di bawah.
+- **Galeri video** (halaman `/galeri`): semua berkas video di Drive
+  (maks 200 terbaru, bisa disaring per folder) tampil sebagai petak
+  galeri pola remote web; ketuk kartu untuk memutar di halaman.
+  Pemutaran lewat endpoint streaming aplikasi sendiri
+  (`/galeri/putar/<id>`) yang meneruskan header `Range` browser ke
+  Drive dan mengembalikan jawaban parsial 206 — video bisa dilompati
+  posisinya dan tidak pernah dimuat utuh ke memori/disk server.
+  Format yang bisa diputar tergantung browser (MP4/WebM paling aman;
+  MKV/AVI mungkin tidak bisa diputar — tetap bisa diunduh lewat
+  File Manager). Kartu galeri tidak memakai gambar mini karena
+  thumbnail Drive tidak bisa ditautkan langsung tanpa token.
 - Tampilan responsif mobile-first yang struktur tampilannya meniru
   remote web Download Manager: topbar lengket dengan merek + chip
-  status Drive, bilah tab bawah (Unduh / File Manager / Keluar), strip
+  status Drive, bilah tab bawah (Unduh / File Manager / Galeri /
+  Keluar), strip
   ringkasan jumlah tugas, daftar tugas pola kartu item beraksen status
   dengan lencana dan bilah progres, formulir tambah unduhan sebagai
   bottom sheet yang dibuka tombol melayang, dan File Manager pola
   breadcrumb lengket + baris berkas berikon tint.
+- **Tema mengikuti mekanisme remote web**: atribut `data-theme` di
+  `<html>`, diatur tombol **Tema** (Otomatis / Terang / Gelap) di menu
+  titik-tiga topbar, tersimpan di localStorage. Rupa bawaan adalah
+  **terang** biru-putih seperti acuan — halaman TIDAK lagi mengikuti
+  mode gelap HP secara otomatis; gelap hanya tampil bila dipilih
+  (atau mode Otomatis + sistem gelap).
 
 ## Environment variable
 
