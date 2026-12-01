@@ -2323,6 +2323,9 @@ async def file_manager(request: Request, folder: str = "", pesan: str = ""):
         "<div class='fs-sticky'><div class='fs-pathrow'>"
         "<div class='fs-path'>" + "".join(remah) + "</div></div></div>"
     )
+    # Menu titik-tiga tepat DI BAWAH bar breadcrumb (permintaan owner
+    # v0.12.2) — halaman() tidak menyisipkan baris menu lagi di sini.
+    bagian.append(f"<div class='menu-row'>{_menu_html(_MENU_FS)}</div>")
 
     try:
         isi = await drive.daftar_isi_folder(folder_id)
@@ -2333,7 +2336,7 @@ async def file_manager(request: Request, folder: str = "", pesan: str = ""):
         )
         return halaman(
             "File Manager — Tasirin Cloud Download",
-            "".join(bagian), navigasi="files", menu_extra=_MENU_FS,
+            "".join(bagian), navigasi="files", menu_oleh_isi=True,
         )
 
     # Daftar semua folder untuk sheet pilih tujuan Salin/Pindah;
@@ -2459,7 +2462,7 @@ async def file_manager(request: Request, folder: str = "", pesan: str = ""):
         refresh = ""
     return halaman(
         "File Manager — Tasirin Cloud Download",
-        "".join(bagian), refresh, navigasi="files", menu_extra=_MENU_FS,
+        "".join(bagian), refresh, navigasi="files", menu_oleh_isi=True,
     )
 
 

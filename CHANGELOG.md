@@ -2,6 +2,13 @@
 
 Semua perubahan penting proyek ini dicatat di berkas ini.
 
+## [0.12.2] - 2026-12-01
+
+### Diubah
+- File Manager: tombol titik-tiga menu dipindah lagi ke bawah — kini
+  tepat di bawah bar breadcrumb folder (di atas hitungan item), sesuai
+  permintaan owner dari tangkapan layarnya.
+
 ## [0.12.1] - 2026-12-01
 
 ### Diubah
