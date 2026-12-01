@@ -2,6 +2,11 @@
 
 Semua perubahan penting proyek ini dicatat di berkas ini.
 
+## [0.12.14] - 2026-12-01
+
+### Diperbaiki
+- Access token Google kini di-cache di memori selama sisa umurnya masih aman (dulu ditukar baru pada SETIAP panggilan API — satu muat File Manager = beberapa POST token), dan daftar video Galeri di-cache 60 detik (dulu diambil segar tiap muat). Cache video ikut dibatalkan saat isi Drive berubah lewat File Manager (issue #11).
+
 ## [0.12.13] - 2026-12-01
 
 ### Diperbaiki

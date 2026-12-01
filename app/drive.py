@@ -86,8 +86,25 @@ async def tukar_code(code: str, redirect_uri: str) -> dict:
         return resp.json()
 
 
-async def ambil_access_token(client: httpx.AsyncClient) -> str:
-    """Minta access token baru dari refresh token di env."""
+# Cache access token (issue #11): token Google berumur ±1 jam —
+# jangan ditukar baru untuk SETIAP panggilan API. Token dipakai
+# ulang selama sisa umurnya masih di atas marjin; paksa_baru untuk
+# jalur yang menerima 401.
+_CACHE_TOKEN: dict = {"token": "", "kedaluwarsa": 0.0}
+MARJIN_TOKEN = 120  # detik
+
+
+async def ambil_access_token(
+    client: httpx.AsyncClient, paksa_baru: bool = False
+) -> str:
+    """Access token dari refresh token di env, di-cache di memori."""
+    sekarang = time.monotonic()
+    if (
+        not paksa_baru
+        and _CACHE_TOKEN["token"]
+        and sekarang < _CACHE_TOKEN["kedaluwarsa"]
+    ):
+        return _CACHE_TOKEN["token"]
     resp = await client.post(
         TOKEN_URL,
         data={
@@ -98,7 +115,15 @@ async def ambil_access_token(client: httpx.AsyncClient) -> str:
         },
     )
     resp.raise_for_status()
-    return resp.json()["access_token"]
+    data = resp.json()
+    token = data["access_token"]
+    try:
+        umur = int(data.get("expires_in") or 3600)
+    except (TypeError, ValueError):
+        umur = 3600
+    _CACHE_TOKEN["token"] = token
+    _CACHE_TOKEN["kedaluwarsa"] = sekarang + max(60, umur - MARJIN_TOKEN)
+    return token
 
 
 async def mulai_sesi_unggah(
@@ -221,9 +246,13 @@ async def daftar_folder() -> list[dict]:
 
 def batalkan_cache_folder():
     """Paksa daftar folder dimuat ulang (mis. sesudah folder dipindah
-    ke sampah dari File Manager)."""
+    ke sampah dari File Manager). Sekalian membatalkan cache daftar
+    video Galeri (issue #11) karena isinya ikut berubah."""
     _CACHE_FOLDER["data"] = None
     _CACHE_FOLDER["waktu"] = 0.0
+    _CACHE_VIDEO["data"] = None
+    _CACHE_VIDEO["waktu"] = 0.0
+    _CACHE_VIDEO["kunci"] = None
 
 
 # ---------- File Manager: jelajah, unduh, unggah lokal, sampah ----------
@@ -475,6 +504,14 @@ async def pindah_berkas(file_id: str, folder_baru: str = "") -> dict:
 
 # ---------- Galeri video: daftar + streaming putar ----------
 
+# Cache daftar video Galeri (issue #11): dulu daftar_video dipanggil
+# segar di SETIAP muat /galeri. Umur pendek (60 detik) supaya video
+# yang baru terunggah tetap cepat muncul; dibatalkan juga oleh
+# batalkan_cache_folder().
+_CACHE_VIDEO: dict = {"waktu": 0.0, "kunci": None, "data": None}
+UMUR_CACHE_VIDEO = 60  # detik
+
+
 async def daftar_video(batas: int = 200, folder_id: str = "") -> list[dict]:
     """Daftar berkas video (mimeType video/*), terbaru dulu, maksimal
     `batas` entri. Tanpa folder_id: di SELURUH Drive pemilik. Dengan
@@ -489,6 +526,14 @@ async def daftar_video(batas: int = 200, folder_id: str = "") -> list[dict]:
     """
     if not terhubung():
         return []
+    kunci_cache = (batas, folder_id)
+    sekarang = time.monotonic()
+    if (
+        _CACHE_VIDEO["data"] is not None
+        and _CACHE_VIDEO["kunci"] == kunci_cache
+        and sekarang - _CACHE_VIDEO["waktu"] < UMUR_CACHE_VIDEO
+    ):
+        return _CACHE_VIDEO["data"]
     kueri = "mimeType contains 'video/' and trashed=false"
     if folder_id and id_valid(folder_id):
         kueri = (
@@ -532,7 +577,11 @@ async def daftar_video(batas: int = 200, folder_id: str = "") -> list[dict]:
             page_token = data.get("nextPageToken", "")
             if not page_token:
                 break
-    return hasil[:batas]
+    hasil = hasil[:batas]
+    _CACHE_VIDEO["data"] = hasil
+    _CACHE_VIDEO["kunci"] = kunci_cache
+    _CACHE_VIDEO["waktu"] = time.monotonic()
+    return hasil
 
 
 class AliranMedia:
