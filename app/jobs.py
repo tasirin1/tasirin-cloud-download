@@ -21,7 +21,7 @@ from . import drive, ekstrak, video
 
 USER_AGENT = (
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
-    "(KHTML, like Gecko) Chrome/126.0 Safari/537.36 TasirinCloudDownload/0.12.42"
+    "(KHTML, like Gecko) Chrome/126.0 Safari/537.36 TasirinCloudDownload/0.12.43"
 )
 
 MAKS_PARALEL = 2
@@ -872,12 +872,20 @@ async def _proses(job: Job):
                     f"{format_ukuran(MAKS_UKURAN_JOB)}."
                 )
 
+            # Total sesi SENGAJA tidak dideklarasikan (None): angka
+            # Content-Length dari server asal belum terverifikasi dan
+            # bisa bohong (issue #39) — bila sesi dibuka dengan total
+            # yang salah, potongan terakhir yang mengklaim total
+            # sebenarnya ditolak Drive dan job gagal di garis akhir.
+            # Protokol resumable mengizinkan total diumumkan sekali
+            # di potongan terakhir dari byte aktual yang terhitung.
+            # job.total tetap diisi untuk tampilan progres saja.
             sesi = await drive.mulai_sesi_unggah(
                 client,
                 access_token,
                 job.nama_file,
                 resp.headers.get("Content-Type", "application/octet-stream"),
-                job.total,
+                None,
                 job.folder_id,
             )
 

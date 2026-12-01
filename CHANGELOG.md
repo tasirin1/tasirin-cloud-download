@@ -2,6 +2,11 @@
 
 Semua perubahan penting proyek ini dicatat di berkas ini.
 
+## [0.12.43] - 2026-12-01
+
+### Diperbaiki
+- Sesi unggah job unduh tidak lagi mendeklarasikan total dari Content-Length server asal yang bisa bohong — total sebenarnya kini diumumkan sekali di potongan terakhir dari byte aktual, jadi unggahan tidak gagal di garis akhir (issue #39).
+
 ## [0.12.42] - 2026-12-01
 
 ### Diperbaiki
