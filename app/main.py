@@ -103,6 +103,12 @@ def _reset_login(ip: str) -> None:
     _PERCOBAAN_LOGIN.pop(ip, None)
 
 
+# ---------- State OAuth sekali pakai (issue #8) ----------
+
+_STATE_OAUTH: dict = {"nilai": "", "waktu": 0.0}
+UMUR_STATE_OAUTH = 10 * 60  # detik
+
+
 def sudah_login(request: Request) -> bool:
     if not APP_PASSWORD:
         return True  # gerbang sandi nonaktif
@@ -1764,11 +1770,37 @@ async def auth_start(request: Request):
             "<code>https://nama-app.koyeb.app</code>), lalu restart dan "
             "coba lagi.</p><p><a href='/'>Kembali</a></p></div>",
         )
-    return RedirectResponse(drive.url_konsen(_redirect_uri()), status_code=303)
+    state = secrets.token_urlsafe(24)
+    _STATE_OAUTH["nilai"] = state
+    _STATE_OAUTH["waktu"] = time.time()
+    return RedirectResponse(
+        drive.url_konsen(_redirect_uri(), state), status_code=303
+    )
 
 
 @app.get("/auth/callback", response_class=HTMLResponse)
-async def auth_callback(code: str = "", error: str = ""):
+async def auth_callback(request: Request, code: str = "", error: str = "",
+                        state: str = ""):
+    # Callback hanya melayani pemilik yang sedang login dan membawa
+    # state sekali pakai yang cocok (issue #8) — dulu siapa pun yang
+    # membawa code valid disuguhi refresh token di halaman ini.
+    if not sudah_login(request):
+        return RedirectResponse("/login", status_code=303)
+    state_simpan = _STATE_OAUTH["nilai"]
+    state_cocok = (
+        bool(state_simpan)
+        and hmac.compare_digest(state, state_simpan)
+        and time.time() - _STATE_OAUTH["waktu"] < UMUR_STATE_OAUTH
+    )
+    _STATE_OAUTH["nilai"] = ""  # sekali pakai, cocok atau tidak
+    if not state_cocok:
+        return halaman(
+            "Hubungkan Drive gagal",
+            "<div class='kartu bahaya'><p>Sesi persetujuan tidak cocok "
+            "atau sudah kedaluwarsa. Mulai lagi dari tombol "
+            "Hubungkan Google Drive di beranda.</p>"
+            "<p><a href='/'>Kembali</a></p></div>",
+        )
     if error:
         return halaman(
             "Hubungkan Drive gagal",

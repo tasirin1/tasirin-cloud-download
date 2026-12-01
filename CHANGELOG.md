@@ -2,6 +2,11 @@
 
 Semua perubahan penting proyek ini dicatat di berkas ini.
 
+## [0.12.11] - 2026-12-01
+
+### Diperbaiki
+- Alur Hubungkan Drive diperketat: /auth/callback kini wajib login DAN membawa state OAuth acak sekali pakai (berlaku 10 menit) yang diterbitkan /auth/start — code dari luar sesi pemilik tidak lagi bisa ditukar, dan refresh token tidak lagi tampil ke pembawa code sembarangan (issue #8).
+
 ## [0.12.10] - 2026-12-01
 
 ### Diperbaiki

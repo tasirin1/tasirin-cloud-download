@@ -48,8 +48,13 @@ def terhubung():
     return bool(client_id() and client_secret() and refresh_token())
 
 
-def url_konsen(redirect_uri: str) -> str:
-    """Bangun URL persetujuan Google (access offline agar dapat refresh token)."""
+def url_konsen(redirect_uri: str, state: str = "") -> str:
+    """Bangun URL persetujuan Google (access offline agar dapat refresh token).
+
+    state = token acak sekali pakai yang dibuat /auth/start dan
+    diperiksa kembali di /auth/callback (issue #8) — mengikat alur
+    persetujuan ini ke sesi pemilik yang memulainya.
+    """
     params = {
         "client_id": client_id(),
         "redirect_uri": redirect_uri,
@@ -58,6 +63,8 @@ def url_konsen(redirect_uri: str) -> str:
         "access_type": "offline",
         "prompt": "consent",
     }
+    if state:
+        params["state"] = state
     req = httpx.Request("GET", AUTH_URL, params=params)
     return str(req.url)
 
