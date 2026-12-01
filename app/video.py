@@ -155,6 +155,11 @@ def unduh_video(
         "quiet": True,
         "no_warnings": True,
         "noplaylist": True,
+        # Playlist MURNI: noplaylist saja TIDAK membatasi (itu hanya
+        # untuk URL gabungan video+playlist) — playlistend=1 yang
+        # membuat yt-dlp hanya memproses & mengunduh entri pertama
+        # (issue #3).
+        "playlistend": 1,
         "restrictfilenames": False,
         "socket_timeout": 30,
         "retries": 3,
@@ -180,8 +185,9 @@ def unduh_video(
 
     playlist = False
     if info.get("_type") == "playlist" or "entries" in info:
-        # noplaylist sudah membatasi watch+list ke satu video; playlist
-        # murni yang tetap lolos diambil video pertamanya saja.
+        # noplaylist membatasi URL gabungan watch+list ke satu video;
+        # playlist murni dibatasi playlistend=1 ke entri pertama, dan
+        # entri pertama itulah yang diambil di sini.
         entri = [e for e in (info.get("entries") or []) if e]
         if not entri:
             raise VideoError("Playlist kosong / tidak ada video yang "

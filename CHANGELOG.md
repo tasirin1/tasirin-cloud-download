@@ -2,6 +2,11 @@
 
 Semua perubahan penting proyek ini dicatat di berkas ini.
 
+## [0.12.6] - 2026-12-01
+
+### Diperbaiki
+- Playlist murni kini benar-benar hanya mengunduh video pertama: opsi yt-dlp ditambah playlistend=1 (noplaylist saja tidak membatasi playlist murni — seluruh isi playlist sempat terunduh dulu). Terverifikasi uji A/B extractor lokal: tanpa batas 3 berkas terunduh, dengan playlistend=1 tepat 1 (issue #3).
+
 ## [0.12.5] - 2026-12-01
 
 ### Diperbaiki
