@@ -13,6 +13,12 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY app ./app
 
+# Jalankan sebagai pengguna non-root (issue #24): aplikasi hanya
+# menulis berkas sementara job ke /tmp, jadi tidak butuh root —
+# satu celah RCE tidak lagi berarti kendali penuh atas kontainer.
+RUN useradd --system --no-create-home appuser
+USER appuser
+
 ENV PORT=8000
 EXPOSE 8000
 

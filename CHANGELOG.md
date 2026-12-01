@@ -2,6 +2,11 @@
 
 Semua perubahan penting proyek ini dicatat di berkas ini.
 
+## [0.12.28] - 2026-12-01
+
+### Diperbaiki
+- Kontainer tidak lagi berjalan sebagai root: Dockerfile kini membuat pengguna sistem khusus dan menjalankan aplikasi sebagai pengguna itu. Aplikasi hanya menulis ke /tmp dan mengikat port 8000, jadi tidak ada fungsi yang berubah (issue #24).
+
 ## [0.12.27] - 2026-12-01
 
 ### Diperbaiki
