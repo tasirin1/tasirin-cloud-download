@@ -2,6 +2,11 @@
 
 Semua perubahan penting proyek ini dicatat di berkas ini.
 
+## [0.12.51] - 2026-12-01
+
+### Diperbaiki
+- Image Docker jauh lebih ramping: ffmpeg tidak lagi dipasang dari apt (rantai ±347 paket dependensi di Debian) — diganti biner ffmpeg statis 77 MB yang dipin versi + sha256, cukup untuk menggabungkan video+audio yt-dlp (issue #48).
+
 ## [0.12.50] - 2026-12-01
 
 ### Diperbaiki
