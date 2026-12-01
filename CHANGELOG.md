@@ -2,6 +2,11 @@
 
 Semua perubahan penting proyek ini dicatat di berkas ini.
 
+## [0.12.16] - 2026-12-01
+
+### Diperbaiki
+- Arsip sumber ekstrak kini juga dibatasi 4 GB: ukuran dari metadata Drive diperiksa sebelum unduhan dimulai, dan byte yang benar-benar tertulis diperiksa lagi sesudahnya (metadata bisa tidak akurat) — disk server tidak lagi bisa dipenuhi arsip belasan GB (issue #13).
+
 ## [0.12.15] - 2026-12-01
 
 ### Diperbaiki

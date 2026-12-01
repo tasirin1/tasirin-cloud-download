@@ -21,7 +21,7 @@ from . import drive, ekstrak, video
 
 USER_AGENT = (
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
-    "(KHTML, like Gecko) Chrome/126.0 Safari/537.36 TasirinCloudDownload/0.12.15"
+    "(KHTML, like Gecko) Chrome/126.0 Safari/537.36 TasirinCloudDownload/0.12.16"
 )
 
 MAKS_PARALEL = 2
@@ -293,6 +293,17 @@ async def _proses_ekstrak(job: Job):
         ukuran = info.get("size")
         job.total = int(ukuran) if ukuran and ukuran.isdigit() else None
 
+        # Arsip SUMBER juga dibatasi (issue #13): ia ditulis utuh ke
+        # disk server sebelum dibuka — tanpa pemeriksaan ini arsip
+        # belasan GB memenuhi disk kontainer. Batasnya sama dengan
+        # batas hasil ekstrak (4 GB).
+        if job.total and job.total > ekstrak.MAKS_TOTAL:
+            raise RuntimeError(
+                "Arsip sumber terlalu besar: "
+                f"{format_ukuran_lokal(job.total)} — batas "
+                f"{format_ukuran_lokal(ekstrak.MAKS_TOTAL)}."
+            )
+
         dir_sementara = tempfile.mkdtemp(prefix="tcd-ekstrak-")
         nama_folder = _nama_folder_hasil(job.arsip_nama)
         folder_hasil: str | None = None
@@ -309,6 +320,14 @@ async def _proses_ekstrak(job: Job):
             job.terunduh = await drive.unduh_berkas(
                 client, access_token, job.arsip_id, path_arsip
             )
+            if job.terunduh > ekstrak.MAKS_TOTAL:
+                # Metadata bisa bohong — byte yang benar-benar
+                # tertulis tetap yang berkuasa (issue #13).
+                raise RuntimeError(
+                    "Arsip sumber melewati batas ukuran "
+                    f"{format_ukuran_lokal(ekstrak.MAKS_TOTAL)} — "
+                    "ekstrak dibatalkan."
+                )
 
             # Tahap unggah: total hasil ekstrak belum diketahui di muka,
             # jadi persen dimatikan (UI menampilkan byte terunggah saja).
