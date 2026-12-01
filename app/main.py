@@ -1347,15 +1347,9 @@ def halaman(
     )
 
 
-def format_ukuran(n: int | None) -> str:
-    if n is None:
-        return "?"
-    nilai = float(n)
-    for satuan in ("B", "KB", "MB", "GB", "TB"):
-        if nilai < 1024 or satuan == "TB":
-            return f"{nilai:.1f} {satuan}" if satuan != "B" else f"{int(nilai)} B"
-        nilai /= 1024
-    return "?"
+# Alias ke satu-satunya implementasi (issue #38) — dulu fungsi ini
+# diduplikasi di main dan jobs dengan risiko perilaku bercabang.
+format_ukuran = jobs.format_ukuran
 
 
 def format_waktu_selesai(ts: float) -> str:

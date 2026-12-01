@@ -326,7 +326,7 @@ async def ambil_info_folder_cache(file_id: str) -> dict:
 
 MIME_FOLDER = "application/vnd.google-apps.folder"
 
-_POLA_ID = re.compile(r"[A-Za-z0-9_-]{1,128}\Z")
+_POLA_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")  # fullmatch di id_valid
 
 
 def id_valid(file_id: str) -> bool:

@@ -2,6 +2,11 @@
 
 Semua perubahan penting proyek ini dicatat di berkas ini.
 
+## [0.12.42] - 2026-12-01
+
+### Diperbaiki
+- Duplikasi format ukuran disatukan: kini hanya ada satu implementasi (di jobs), versi main menjadi aliasnya; pola regex \Z yang redundan dengan fullmatch dibuang (issue #38).
+
 ## [0.12.41] - 2026-12-01
 
 ### Diperbaiki

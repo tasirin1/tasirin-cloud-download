@@ -21,7 +21,7 @@ from . import drive, ekstrak, video
 
 USER_AGENT = (
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
-    "(KHTML, like Gecko) Chrome/126.0 Safari/537.36 TasirinCloudDownload/0.12.41"
+    "(KHTML, like Gecko) Chrome/126.0 Safari/537.36 TasirinCloudDownload/0.12.42"
 )
 
 MAKS_PARALEL = 2
@@ -367,8 +367,8 @@ async def _proses_ekstrak(job: Job):
         if job.total and job.total > ekstrak.MAKS_TOTAL:
             raise RuntimeError(
                 "Arsip sumber terlalu besar: "
-                f"{format_ukuran_lokal(job.total)} — batas "
-                f"{format_ukuran_lokal(ekstrak.MAKS_TOTAL)}."
+                f"{format_ukuran(job.total)} — batas "
+                f"{format_ukuran(ekstrak.MAKS_TOTAL)}."
             )
 
         dir_sementara = tempfile.mkdtemp(prefix="tcd-ekstrak-")
@@ -392,7 +392,7 @@ async def _proses_ekstrak(job: Job):
                 # tertulis tetap yang berkuasa (issue #13).
                 raise RuntimeError(
                     "Arsip sumber melewati batas ukuran "
-                    f"{format_ukuran_lokal(ekstrak.MAKS_TOTAL)} — "
+                    f"{format_ukuran(ekstrak.MAKS_TOTAL)} — "
                     "ekstrak dibatalkan."
                 )
 
@@ -633,12 +633,12 @@ async def _proses_ekstrak(job: Job):
     if lapis_isi > 1:
         ringkas = (
             f"Arsip bersarang: dibuka {lapis_isi} lapis — hasil akhir "
-            f"{berhasil} berkas ({format_ukuran_lokal(job.terunggah)})"
+            f"{berhasil} berkas ({format_ukuran(job.terunggah)})"
         )
     else:
         ringkas = (
             f"{berhasil} berkas diekstrak ke folder "
-            f"'{nama_folder}' ({format_ukuran_lokal(job.terunggah)})"
+            f"'{nama_folder}' ({format_ukuran(job.terunggah)})"
         )
     if catatan_set:
         ringkas += "; " + "; ".join(catatan_set)
@@ -652,9 +652,12 @@ async def _proses_ekstrak(job: Job):
     job.catatan = ringkas
 
 
-def format_ukuran_lokal(n: int) -> str:
-    """Format ukuran ringkas untuk catatan job (duplikasi kecil dari
-    main.format_ukuran agar jobs tidak mengimpor main)."""
+def format_ukuran(n: int | None) -> str:
+    """Format ukuran ringkas — SATU-SATUNYA implementasi di aplikasi
+    (issue #38): main.format_ukuran adalah alias fungsi ini, jadi
+    perilaku format tidak bisa bercabang dua."""
+    if n is None:
+        return "?"
     nilai = float(n)
     for satuan in ("B", "KB", "MB", "GB", "TB"):
         if nilai < 1024 or satuan == "TB":
@@ -756,7 +759,7 @@ async def _proses_video(job: Job):
         )
     ringkas = (
         f"Video {ekst.upper() if ekst else ''} "
-        f"({format_ukuran_lokal(hasil['ukuran'])})"
+        f"({format_ukuran(hasil['ukuran'])})"
     )
     if hasil["situs"]:
         ringkas += f" dari {hasil['situs']}"
@@ -865,8 +868,8 @@ async def _proses(job: Job):
             if job.total and job.total > MAKS_UKURAN_JOB:
                 raise RuntimeError(
                     "Berkas terlalu besar: "
-                    f"{format_ukuran_lokal(job.total)} — batas unduhan "
-                    f"{format_ukuran_lokal(MAKS_UKURAN_JOB)}."
+                    f"{format_ukuran(job.total)} — batas unduhan "
+                    f"{format_ukuran(MAKS_UKURAN_JOB)}."
                 )
 
             sesi = await drive.mulai_sesi_unggah(
@@ -927,7 +930,7 @@ async def _proses(job: Job):
                 if job.terunduh > MAKS_UKURAN_JOB:
                     raise RuntimeError(
                         "Unduhan melewati batas ukuran "
-                        f"{format_ukuran_lokal(MAKS_UKURAN_JOB)} — "
+                        f"{format_ukuran(MAKS_UKURAN_JOB)} — "
                         "dibatalkan."
                     )
                 if time.monotonic() - mulai_waktu > BATAS_WAKTU_JOB:
