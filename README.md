@@ -128,13 +128,30 @@ menampilkan isi Google Drive pemilik:
   sebagai job latar pada antrean yang sama (maks 2 paralel) dan
   tampil di daftar tugas halaman utama maupun File Manager. Berkas
   sementara selalu dihapus sesudah job selesai atau gagal.
+- **Ekstrak bersarang (arsip di dalam arsip)**: bila hasil ekstrak
+  sebuah arsip ternyata berisi arsip lain atau pecahan volume —
+  pola umum rilis scene, mis. set multi-volume `game.rar` +
+  `game.r00`, `game.r01`, … di dalam satu `.rar` besar — berkas
+  arsip/pecahan itu **ditahan dulu di server (staging), tidak
+  diunggah**, lalu volume pertama tiap set dibuka lagi sebagai
+  lapis berikutnya menuju folder hasil yang sama, sampai ketemu
+  isi aslinya (mis. `.iso`). Kedalaman maksimum **3 lapis**.
+  Set yang **tidak lengkap** (volume pertama tidak ada) atau tidak
+  bisa dibuka tidak dibuang: berkas-berkasnya diunggah **apa
+  adanya** ke folder hasil dan alasannya ditulis di ringkasan
+  hasil job, mis. "Arsip bersarang: dibuka 2 lapis — hasil akhir
+  2 berkas (…)".
 
 Batas dan keamanan ekstrak:
 
 - Maks **500 berkas** per arsip dan total hasil ekstrak maks
-  **4 GB**; bila batas total tercapai di tengah, job berhenti rapi
+  **4 GB** — dihitung untuk **hasil akhir lintas semua lapis**
+  ekstrak bersarang; bila batas total tercapai di tengah, job berhenti rapi
   dan ringkasan hasil job melaporkan berapa berkas yang sudah
   terunggah dan entri yang dilewati.
+- Total berkas arsip/pecahan yang ditahan di staging selama
+  ekstrak bersarang juga dibatasi **4 GB**; kelebihannya diunggah
+  apa adanya (dicatat di ringkasan job), tidak hilang.
 - Entri berbahaya ditolak: path traversal (`../`), path absolut, dan
   symlink/tautan di dalam arsip tidak pernah diekstrak; ekstrak tidak
   pernah menulis di luar folder sementara khusus job itu.
@@ -149,10 +166,14 @@ Batas dan keamanan ekstrak:
   arsip lain di luar daftar di atas (UI menampilkan keterangan
   "format arsip belum didukung").
 - **Catatan disk jujur**: karena alurnya per berkas, puncak pemakaian
-  disk sementara selama satu job ekstrak = ukuran arsip itu sendiri
-  + berkas hasil terbesar yang sedang diunggah (bukan seluruh hasil
-  ekstrak). Arsip yang sangat besar tetap bergantung pada ruang disk
-  sementara yang disediakan Koyeb untuk menampung arsipnya.
+  disk sementara selama satu job ekstrak biasa = ukuran arsip itu
+  sendiri + berkas hasil terbesar yang sedang diunggah (bukan seluruh
+  hasil ekstrak). Pada ekstrak **bersarang**, puncak disk bertambah
+  sebesar set arsip/pecahan yang sedang ditahan di staging (maks
+  4 GB) — untuk kasus umum (satu set multi-volume di dalam arsip
+  luar) kira-kira = ukuran arsip luar + ukuran set di dalamnya +
+  berkas isi terbesar. Arsip yang sangat besar tetap bergantung
+  pada ruang disk sementara yang disediakan Koyeb.
 
 ## Catatan jujur (batasan v1)
 

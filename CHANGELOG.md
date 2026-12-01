@@ -2,6 +2,37 @@
 
 Semua perubahan penting proyek ini dicatat di berkas ini.
 
+## [0.7.0] - 2026-12-01
+
+### Ditambah
+
+- **Ekstrak bersarang (arsip di dalam arsip)** di File Manager.
+  Sebelumnya, mengekstrak arsip yang isinya ternyata set arsip lain
+  berhenti di lapis pertama: kasus nyata pengguna — `.rar` God of
+  War PSP 1,1 GB — menghasilkan 76 berkas pecahan
+  `psy-gwgs.rar` + `.r00`–`.r74` + `.sfv`, bukan `.iso` yang
+  dicari. Sekarang job ekstrak bekerja lapis demi lapis (maks
+  **3 lapis**): entri hasil ekstrak yang merupakan arsip atau
+  pecahan volume (ekstensi arsip yang didukung, pecahan RAR lama
+  `.r00`–`.r99`, pecahan ZIP `.z01`–`.z99`, pola
+  `.part<angka>.rar/.zip/.7z`) **ditahan di staging lokal**,
+  dikelompokkan menjadi set berdasarkan nama dasar, lalu volume
+  pertamanya (`.rar` di samping `.rNN`, `.part1.*`, atau arsip
+  tunggal) dibuka lagi sebagai lapis berikutnya menuju folder
+  hasil Drive yang sama. Berkas bukan arsip (mis. `.iso`, `.sfv`)
+  tetap langsung diunggah per berkas seperti sebelumnya.
+- Set yang **tidak lengkap** (volume pertama tidak ada) atau
+  gagal dibuka: berkas staging-nya **diunggah apa adanya** ke
+  folder hasil — tidak ada data yang hilang — dan alasannya
+  dicatat di ringkasan hasil job. Ringkasan job kini juga
+  menyebut bila arsip bersarang terdeteksi, mis. "Arsip
+  bersarang: dibuka 2 lapis — hasil akhir 2 berkas (…)".
+- Batas ditegakkan **lintas lapis**: hasil akhir tetap maks
+  500 berkas & 4 GB (anggaran sisa diteruskan ke tiap lapis),
+  dan total staging yang ditahan di disk dibatasi 4 GB —
+  kelebihannya diunggah apa adanya dan dicatat. Perilaku job
+  unduh biasa dan tampilan tidak berubah.
+
 ## [0.6.0] - 2026-12-01
 
 ### Diubah

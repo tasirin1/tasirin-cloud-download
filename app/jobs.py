@@ -20,10 +20,13 @@ from . import drive, ekstrak
 
 USER_AGENT = (
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
-    "(KHTML, like Gecko) Chrome/126.0 Safari/537.36 TasirinCloudDownload/0.6.0"
+    "(KHTML, like Gecko) Chrome/126.0 Safari/537.36 TasirinCloudDownload/0.7.0"
 )
 
 MAKS_PARALEL = 2
+# Kedalaman maksimum ekstrak bersarang (arsip di dalam arsip):
+# lapis 1 = arsip sumber, lapis 2 = arsip di dalamnya, dst.
+MAKS_LAPIS_EKSTRAK = 3
 
 
 @dataclass
@@ -182,12 +185,30 @@ def _nama_folder_hasil(arsip_nama: str) -> str:
 
 
 async def _proses_ekstrak(job: Job):
-    """Satu job ekstrak: unduh arsip dari Drive, lalu PER ENTRI —
-    ekstrak satu berkas ke folder sementara → unggah ke folder
-    '<nama>_extracted' di folder yang sama dengan arsip → hapus berkas
-    sementaranya → lanjut entri berikutnya. Disk sementara tidak pernah
-    menampung seluruh hasil ekstrak sekaligus (hemat disk untuk arsip
-    besar); folder sementara selalu dihapus di akhir."""
+    """Satu job ekstrak: unduh arsip dari Drive, lalu buka LAPIS demi
+    lapis (ekstrak bersarang, maks MAKS_LAPIS_EKSTRAK lapis):
+
+    - Entri hasil ekstrak yang BUKAN arsip langsung diunggah ke folder
+      '<nama>_extracted' di folder yang sama dengan arsip sumber
+      (subfolder mengikuti struktur di dalam arsip), lalu berkas
+      sementaranya dihapus — hemat disk seperti sebelumnya.
+    - Entri yang merupakan ARSIP atau PECAHAN VOLUME (mis. set
+      multi-volume .rar + .r00... di dalam arsip luar — pola rilis
+      scene) DITAHAN dulu di disk lokal (staging), tidak diunggah.
+      Sesudah lapis itu selesai, volume pertama tiap set dibuka lagi
+      sebagai lapis berikutnya menuju folder hasil yang sama; berkas
+      set dibuang dari disk begitu isi aslinya berhasil terambil.
+    - Set yang tidak lengkap (volume pertama tidak ada) atau tidak
+      bisa dibuka: berkas staging-nya diunggah APA ADANYA ke folder
+      hasil (tidak ada data yang hilang) dan alasannya dicatat di
+      catatan job.
+    - Batas 500 berkas & total 4 GB ditegakkan untuk HASIL AKHIR
+      lintas semua lapis (anggaran sisa diteruskan ke tiap lapis);
+      total berkas staging yang ditahan di disk juga dibatasi 4 GB —
+      kelebihannya diunggah apa adanya.
+
+    Folder sementara khusus job selalu dihapus di akhir.
+    """
     if not drive.terhubung():
         raise RuntimeError(
             "Google Drive belum terhubung — isi GOOGLE_CLIENT_ID, "
@@ -212,7 +233,12 @@ async def _proses_ekstrak(job: Job):
         folder_hasil: str | None = None
         berhasil = 0
         dilewati: list[tuple[str, str]] = []
+        catatan_set: list[str] = []
         berhenti = ""
+        batas_tercapai = False
+        total_staging = 0
+        lapis_isi = 1  # lapis terdalam yang menghasilkan berkas isi asli
+        staging_penuh_dicatat = False
         try:
             path_arsip = os.path.join(dir_sementara, "arsip.bin")
             job.terunduh = await drive.unduh_berkas(
@@ -240,48 +266,199 @@ async def _proses_ekstrak(job: Job):
                 job.terunggah += n
                 job.catat_kecepatan()
 
-            iterator = ekstrak.iter_ekstrak(
-                path_arsip,
-                job.arsip_nama,
-                os.path.join(dir_sementara, "kerja"),
-            )
-            while True:
-                # Ekstrak satu entri berjalan di thread (kerja blokir:
-                # baca arsip / panggil 7z); unggahnya tetap async.
-                ev = await asyncio.to_thread(next, iterator, None)
-                if ev is None:
-                    break
-                if ev["tipe"] == "lewat":
-                    dilewati.append((ev["nama"], ev["alasan"]))
-                    continue
-                if ev["tipe"] == "berhenti":
-                    berhenti = ev["alasan"]
-                    break
-                # Folder hasil dibuat malas — hanya bila benar-benar
-                # ada berkas yang bisa diunggah.
+            async def unggah_satu(rel: str, path_lokal: str):
+                """Unggah satu berkas lokal sebagai HASIL AKHIR ke folder
+                hasil (subfolder mengikuti rel), lalu hapus berkas
+                lokalnya dan hitung ke `berhasil`."""
+                nonlocal folder_hasil, berhasil
                 if folder_hasil is None:
                     folder_hasil = await drive.buat_folder(
                         client, access_token, nama_folder, job.folder_induk
                     )
                     drive.batalkan_cache_folder()
                     cache_subfolder[""] = folder_hasil
-                rel = ev["rel"]
                 rel_dir, _, nama_berkas = rel.rpartition("/")
                 tujuan_id = await pastikan_subfolder(rel_dir)
                 try:
                     await drive.unggah_berkas_lokal(
                         client,
                         access_token,
-                        ev["path"],
+                        path_lokal,
                         nama_berkas,
                         tujuan_id,
                         on_progres=progres,
                     )
                 finally:
-                    # Hemat disk: berkas hasil entri ini langsung dibuang
-                    # sesudah diunggah, sebelum entri berikutnya diekstrak.
-                    os.unlink(ev["path"])
+                    try:
+                        os.unlink(path_lokal)
+                    except FileNotFoundError:
+                        pass
                 berhasil += 1
+
+            async def unggah_cadangan(anggota: list[dict], alasan: str):
+                """Unggah berkas staging APA ADANYA (set arsip yang tidak
+                bisa/tidak jadi dibuka lebih dalam) supaya tidak ada data
+                yang hilang, lalu catat alasannya. Berkas yang membuat
+                total hasil akhir melewati 4 GB dilewati (dicatat di
+                `dilewati`) — batas total tetap tidak boleh dilanggar."""
+                nonlocal total_staging
+                terlewat = 0
+                for entri in anggota:
+                    total_staging -= entri["ukuran"]
+                    if job.terunggah + entri["ukuran"] > ekstrak.MAKS_TOTAL:
+                        dilewati.append(
+                            (entri["rel"], "batas total ukuran ekstrak (4 GB)")
+                        )
+                        try:
+                            os.unlink(entri["path"])
+                        except FileNotFoundError:
+                            pass
+                        terlewat += 1
+                        continue
+                    await unggah_satu(entri["rel"], entri["path"])
+                catatan_set.append(alasan)
+                if terlewat:
+                    catatan_set.append(
+                        f"{terlewat} berkas staging tidak diunggah "
+                        "karena batas total 4 GB tercapai"
+                    )
+
+            async def proses_lapis(
+                path_lapis: str, nama_lapis: str, lapis: int, dir_lapis: str
+            ) -> bool:
+                """Buka satu arsip sebagai satu lapis ekstrak bersarang.
+
+                Mengembalikan True bila lapis ini (atau turunannya)
+                menghasilkan minimal satu berkas hasil akhir; False bila
+                tidak ada apa pun yang bisa diambil dari arsip ini
+                (pemanggil lalu mengunggah berkas set-nya apa adanya).
+                """
+                nonlocal berhenti, batas_tercapai, total_staging
+                nonlocal lapis_isi, staging_penuh_dicatat
+                awal = berhasil
+                staging: list[dict] = []
+                galat = ""
+                iterator = ekstrak.iter_ekstrak(
+                    path_lapis,
+                    nama_lapis,
+                    os.path.join(dir_lapis, "kerja"),
+                    # Anggaran lintas lapis: yang sudah jadi hasil akhir
+                    # mengurangi jatah berkas & byte lapis ini.
+                    maks_berkas=ekstrak.MAKS_BERKAS - berhasil,
+                    maks_total=ekstrak.MAKS_TOTAL - job.terunggah,
+                )
+                while True:
+                    # Ekstrak satu entri berjalan di thread (kerja blokir:
+                    # baca arsip / panggil 7z); unggahnya tetap async.
+                    try:
+                        ev = await asyncio.to_thread(next, iterator, None)
+                    except (ValueError, RuntimeError) as e:
+                        if lapis == 1:
+                            raise
+                        galat = str(e) or e.__class__.__name__
+                        break
+                    if ev is None:
+                        break
+                    if ev["tipe"] == "lewat":
+                        dilewati.append((ev["nama"], ev["alasan"]))
+                        continue
+                    if ev["tipe"] == "berhenti":
+                        if not berhenti:
+                            berhenti = ev["alasan"]
+                        batas_tercapai = True
+                        break
+                    rel = ev["rel"]
+                    nama_berkas = rel.rpartition("/")[2]
+                    if not ekstrak.pecahan_atau_arsip(nama_berkas):
+                        # Isi asli: langsung unggah sebagai hasil akhir.
+                        await unggah_satu(rel, ev["path"])
+                        if lapis > lapis_isi:
+                            lapis_isi = lapis
+                        continue
+                    # Arsip/pecahan: tahan di staging untuk lapis berikut.
+                    if total_staging + ev["ukuran"] > ekstrak.MAKS_TOTAL:
+                        # Staging penuh: unggah apa adanya daripada hilang.
+                        await unggah_satu(rel, ev["path"])
+                        if not staging_penuh_dicatat:
+                            staging_penuh_dicatat = True
+                            catatan_set.append(
+                                "batas staging (4 GB) tercapai — sebagian "
+                                "arsip/pecahan diunggah apa adanya"
+                            )
+                        continue
+                    tujuan = os.path.join(
+                        dir_lapis, "staging", *rel.split("/")
+                    )
+                    os.makedirs(os.path.dirname(tujuan), exist_ok=True)
+                    shutil.move(ev["path"], tujuan)
+                    staging.append(
+                        {"rel": rel, "path": tujuan, "ukuran": ev["ukuran"]}
+                    )
+                    total_staging += ev["ukuran"]
+
+                if staging:
+                    if galat:
+                        await unggah_cadangan(
+                            staging,
+                            "isi arsip bersarang tidak bisa dibuka "
+                            f"({galat}) — berkas diunggah apa adanya",
+                        )
+                    elif batas_tercapai:
+                        await unggah_cadangan(
+                            staging,
+                            "batas total ukuran ekstrak tercapai — sisa "
+                            "arsip/pecahan diunggah apa adanya",
+                        )
+                    elif lapis >= MAKS_LAPIS_EKSTRAK:
+                        await unggah_cadangan(
+                            staging,
+                            "kedalaman ekstrak bersarang maksimum "
+                            f"({MAKS_LAPIS_EKSTRAK} lapis) tercapai — "
+                            "berkas diunggah apa adanya",
+                        )
+                    else:
+                        for nomor_set, grup in enumerate(
+                            ekstrak.kelompokkan_set(staging)
+                        ):
+                            anggota = grup["anggota"]
+                            pertama = grup["pertama"]
+                            if pertama is None:
+                                await unggah_cadangan(
+                                    anggota,
+                                    f"set arsip '{grup['dasar']}' tidak "
+                                    "lengkap (volume pertama tidak ada) "
+                                    "— diunggah apa adanya",
+                                )
+                                continue
+                            ok = await proses_lapis(
+                                pertama["path"],
+                                pertama["rel"].rpartition("/")[2],
+                                lapis + 1,
+                                os.path.join(dir_lapis, f"anak{nomor_set}"),
+                            )
+                            if ok:
+                                # Isi asli sudah terambil: berkas arsip
+                                # lapis ini dibuang dari disk.
+                                for entri in anggota:
+                                    total_staging -= entri["ukuran"]
+                                    try:
+                                        os.unlink(entri["path"])
+                                    except FileNotFoundError:
+                                        pass
+                            else:
+                                await unggah_cadangan(
+                                    anggota,
+                                    f"isi set arsip '{grup['dasar']}' "
+                                    "tidak bisa dibuka — diunggah apa adanya",
+                                )
+                return berhasil > awal
+
+            await proses_lapis(
+                path_arsip,
+                job.arsip_nama,
+                1,
+                os.path.join(dir_sementara, "lapis1"),
+            )
         finally:
             shutil.rmtree(dir_sementara, ignore_errors=True)
 
@@ -299,10 +476,18 @@ async def _proses_ekstrak(job: Job):
     job.tautan_drive = (
         f"https://drive.google.com/drive/folders/{folder_hasil}"
     )
-    ringkas = (
-        f"{berhasil} berkas diekstrak ke folder "
-        f"'{nama_folder}' ({format_ukuran_lokal(job.terunggah)})"
-    )
+    if lapis_isi > 1:
+        ringkas = (
+            f"Arsip bersarang: dibuka {lapis_isi} lapis — hasil akhir "
+            f"{berhasil} berkas ({format_ukuran_lokal(job.terunggah)})"
+        )
+    else:
+        ringkas = (
+            f"{berhasil} berkas diekstrak ke folder "
+            f"'{nama_folder}' ({format_ukuran_lokal(job.terunggah)})"
+        )
+    if catatan_set:
+        ringkas += "; " + "; ".join(catatan_set)
     if dilewati:
         ringkas += (
             f"; {len(dilewati)} entri dilewati "

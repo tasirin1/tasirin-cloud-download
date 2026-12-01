@@ -22,8 +22,15 @@ didukung — pemanggil menampilkan keterangan itu ke pengguna.
 
 Arsip terproteksi kata sandi TIDAK didukung: job gagal dengan pesan
 jujur, bukan traceback. Begitu juga bila biner `7z` tidak ada di PATH.
+
+Modul ini juga menyediakan deteksi arsip/pecahan volume
+(`pecahan_atau_arsip`) dan pengelompokan set multi-volume
+(`kelompokkan_set`) yang dipakai ekstrak BERSARANG di app/jobs.py:
+arsip di dalam arsip (pola rilis scene: set .rar + .r00... di dalam
+arsip luar) dibuka lapis demi lapis sampai ketemu isi aslinya.
 """
 
+import re
 import shutil
 import subprocess
 import tarfile
@@ -409,3 +416,117 @@ def iter_ekstrak(
             f"Format arsip tidak didukung: {nama_arsip} "
             f"(yang didukung: {TEKS_FORMAT})"
         )
+
+
+# ---------- Deteksi arsip & pecahan volume (ekstrak bersarang) ----------
+
+_PECAHAN_RAR_LAMA = re.compile(r"\.r\d{2}$", re.IGNORECASE)
+_PECAHAN_ZIP_LAMA = re.compile(r"\.z\d{2}$", re.IGNORECASE)
+_POLA_VOLUME_PART = re.compile(r"\.part(\d+)\.(rar|zip|7z)$", re.IGNORECASE)
+
+
+def pecahan_atau_arsip(nama: str) -> bool:
+    """True bila nama berkas adalah arsip yang didukung ATAU pecahan
+    volume dari set arsip multi-volume:
+
+    - ekstensi arsip yang didukung (lihat TEKS_FORMAT),
+    - pecahan RAR lama `.r00`–`.r99`,
+    - pecahan ZIP lama `.z01`–`.z99`,
+    - pola `.part<angka>.rar` / `.zip` / `.7z`.
+
+    Dipakai ekstrak bersarang (app/jobs.py): berkas yang True DITAHAN
+    dulu di disk lokal (staging) untuk dicoba dibuka lagi sebagai
+    lapis berikutnya, bukan langsung diunggah sebagai hasil akhir.
+    """
+    bawah = (nama or "").lower()
+    if format_didukung(bawah):
+        return True
+    if _PECAHAN_RAR_LAMA.search(bawah) or _PECAHAN_ZIP_LAMA.search(bawah):
+        return True
+    return bool(_POLA_VOLUME_PART.search(bawah))
+
+
+def _urai_entri_set(rel: str) -> tuple[str, str, str, int | None]:
+    """Uraikan path relatif berkas staging menjadi kunci pengelompokan
+    set: (folder, batang, kategori, nomor_part).
+
+    - "X.part3.rar"   → ("", "X", "part", 3)
+    - "X.r07"         → ("", "X", "rar", None) — pecahan RAR lama
+    - "X.rar"         → ("", "X", "rar", None) — kepala/volume pertama
+    - "X.z02"/"X.zip" → kategori "zip", pola yang sama
+    - "X.7z"          → ("", "X", "7z", None)
+    - arsip lain (mis. ".tar.gz") → kategori "tunggal", batang = nama utuh
+    """
+    folder, _, nama = (rel or "").rpartition("/")
+    bawah = nama.lower()
+    m = _POLA_VOLUME_PART.search(bawah)
+    if m:
+        return folder, nama[: m.start()], "part", int(m.group(1))
+    m = _PECAHAN_RAR_LAMA.search(bawah)
+    if m:
+        return folder, nama[: m.start()], "rar", None
+    m = _PECAHAN_ZIP_LAMA.search(bawah)
+    if m:
+        return folder, nama[: m.start()], "zip", None
+    for ekst, kategori in ((".rar", "rar"), (".zip", "zip"), (".7z", "7z")):
+        if bawah.endswith(ekst):
+            return folder, nama[: -len(ekst)], kategori, None
+    return folder, nama, "tunggal", None
+
+
+def kelompokkan_set(daftar: list[dict]) -> list[dict]:
+    """Kelompokkan berkas staging menjadi set-set arsip.
+
+    `daftar` = list dict berkas staging (kunci "rel" wajib ada; kunci
+    lain diteruskan apa adanya). Mengembalikan list set:
+    {"dasar": label nama dasar untuk catatan, "pertama": dict volume
+    pertama atau None, "anggota": [dict, ...]}.
+
+    Volume pertama ditentukan begini:
+
+    - set ".partN": berkas ".part1.*" (tanpa part1 = tidak lengkap);
+    - set RAR/ZIP lama: berkas ".rar"/".zip" yang berdiri di samping
+      pecahan ".rNN"/".zNN" (tanpa dia = tidak lengkap);
+    - arsip yang berdiri sendiri (tanpa pecahan): dirinya sendiri.
+    """
+    grup: dict[tuple[str, str, str], list[tuple[dict, int | None]]] = {}
+    for entri in daftar:
+        folder, batang, kategori, nomor = _urai_entri_set(entri["rel"])
+        grup.setdefault((folder, batang, kategori), []).append((entri, nomor))
+
+    hasil: list[dict] = []
+    for (folder, batang, kategori), anggota_nomor in grup.items():
+        anggota = [e for e, _ in anggota_nomor]
+        label = f"{folder}/{batang}" if folder else batang
+        if kategori == "part":
+            pertama = next((e for e, n in anggota_nomor if n == 1), None)
+            hasil.append(
+                {"dasar": label, "pertama": pertama, "anggota": anggota}
+            )
+        elif kategori in ("rar", "zip"):
+            ekst_kepala = ".rar" if kategori == "rar" else ".zip"
+            kepala = [
+                e for e in anggota if e["rel"].lower().endswith(ekst_kepala)
+            ]
+            pecahan = [
+                e for e in anggota
+                if not e["rel"].lower().endswith(ekst_kepala)
+            ]
+            if pecahan:
+                hasil.append({
+                    "dasar": label,
+                    "pertama": kepala[0] if kepala else None,
+                    "anggota": anggota,
+                })
+            else:
+                # Arsip tunggal tanpa pecahan: set berisi dirinya sendiri.
+                for e in anggota:
+                    hasil.append(
+                        {"dasar": e["rel"], "pertama": e, "anggota": [e]}
+                    )
+        else:
+            for e in anggota:
+                hasil.append(
+                    {"dasar": e["rel"], "pertama": e, "anggota": [e]}
+                )
+    return hasil
