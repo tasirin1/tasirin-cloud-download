@@ -2,6 +2,11 @@
 
 Semua perubahan penting proyek ini dicatat di berkas ini.
 
+## [0.12.22] - 2026-12-01
+
+### Diperbaiki
+- Tenggat ekstrak satu entri 7z dibuat nyata: stdout kini dibaca lewat select + os.read sehingga batas waktu diperiksa di setiap irisan tunggu (versi sebelumnya membaca dengan read() yang bisa memblokir sampai EOF — tenggat untuk proses yang menggantung tanpa keluaran tidak pernah terpicu). Timeout wait() penutup juga dibungkus RuntimeError (pelengkapan issue #18).
+
 ## [0.12.21] - 2026-12-01
 
 ### Diperbaiki

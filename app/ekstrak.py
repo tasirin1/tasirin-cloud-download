@@ -32,7 +32,9 @@ arsip luar) dibuka lapis demi lapis sampai ketemu isi aslinya.
 
 import gzip
 import lzma
+import os
 import re
+import select
 import shutil
 import subprocess
 import tarfile
@@ -325,20 +327,25 @@ def _ekstrak_satu_7z(
     mulai = time.monotonic()
     try:
         with open(tmp, "wb") as keluar:
+            # Baca stdout lewat select + os.read (issue #18):
+            # read() biasa bisa memblokir tanpa batas menunggu
+            # buffer penuh/EOF sehingga tenggat tidak pernah
+            # diperiksa — di sini tenggat diperiksa di SETIAP
+            # irisan tunggu select.
+            fd = proc.stdout.fileno()
             while True:
-                # Batas waktu TOTAL untuk satu entri (issue #18):
-                # wait(timeout) di bawah baru berjalan SESUDAH stdout
-                # habis, jadi proses yang berhenti mengeluarkan
-                # keluaran tanpa mati bisa menggantung selamanya
-                # tanpa pemeriksaan di dalam loop ini.
-                if time.monotonic() - mulai > BATAS_WAKTU_7Z:
+                sisa = BATAS_WAKTU_7Z - (time.monotonic() - mulai)
+                if sisa <= 0:
                     proc.kill()
                     raise RuntimeError(
                         "7z melewati batas waktu "
                         f"{BATAS_WAKTU_7Z} detik saat mengekstrak "
                         f"entri '{nama_entri}'."
                     )
-                potongan = proc.stdout.read(_UKURAN_BACA)
+                siap, _, _ = select.select([fd], [], [], min(sisa, 5.0))
+                if not siap:
+                    continue
+                potongan = os.read(fd, _UKURAN_BACA)
                 if not potongan:
                     break
                 ditulis += len(potongan)
@@ -350,7 +357,15 @@ def _ekstrak_satu_7z(
                         "batas total ukuran ekstrak terlampaui"
                     )
                 keluar.write(potongan)
-        proc.wait(timeout=BATAS_WAKTU_7Z)
+        try:
+            proc.wait(timeout=BATAS_WAKTU_7Z)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            raise RuntimeError(
+                "7z melewati batas waktu "
+                f"{BATAS_WAKTU_7Z} detik saat mengekstrak "
+                f"entri '{nama_entri}'."
+            ) from None
     except BaseException:
         if proc.poll() is None:
             proc.kill()
