@@ -2,6 +2,15 @@
 
 Semua perubahan penting proyek ini dicatat di berkas ini.
 
+## [0.12.1] - 2026-12-01
+
+### Diubah
+- Posisi tombol titik-tiga menu utama dipindah dari topbar ke baris
+  sendiri di bawahnya (tombol bulat 44px di kanan, pola acuan Download
+  Manager): di Beranda tepat sesudah strip ringkasan, di File Manager
+  dan Galeri di awal isi halaman. Topbar kini hanya merek + chip status
+  Drive. Isi menu tidak berubah.
+
 ## [0.12.0] - 2026-12-01
 
 ### Ditambah

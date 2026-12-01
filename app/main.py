@@ -176,6 +176,8 @@ GAYA = """
     background:var(--card); color:var(--muted); font-size:20px;
     line-height:1; cursor:pointer; transition:color .15s ease,
     border-color .15s ease, background .15s ease; }
+  .menu-row{ display:flex; justify-content:flex-end; margin:2px 0 10px; }
+  .menu-row .more-btn{ width:44px; height:44px; }
   .more-btn:hover, .more-btn[aria-expanded="true"]{ color:var(--primary);
     border-color:var(--primary); background:var(--primary-soft); }
   .more-menu{ position:absolute; top:calc(100% + 8px); right:0;
@@ -1141,20 +1143,12 @@ _SKRIP_TEMA = (
 )
 
 
-def _kepala(menu_extra: str = "") -> str:
-    """Topbar lengket (pola .topbar/.brand acuan): merek di kiri, chip
-    status Drive (.srv-chip terhubung / .ro-chip belum), lalu menu
-    titik-tiga (.more-wrap acuan) berisi tombol Tema."""
-    if drive.terhubung():
-        chip = (
-            "<span class='srv-chip'><i></i>"
-            "<span>Drive terhubung</span></span>"
-        )
-    else:
-        chip = (
-            "<span class='ro-chip'><i class='ro-dot'></i>"
-            "<span class='ro-txt'>Drive belum terhubung</span></span>"
-        )
+def _menu_html(menu_extra: str = "") -> str:
+    """Menu titik-tiga global (pola .more-wrap acuan): Tema, Tampilan
+    ringkas, Coba lagi yang gagal, Bersihkan yang selesai, Keluar, plus
+    item tambahan per halaman (menu_extra). Sejak v0.12.1 tombolnya
+    tombol bulat 44px di baris sendiri DI BAWAH topbar (posisi acuan
+    Download Manager), bukan lagi menempel di topbar."""
     n_selesai = sum(
         1 for j in jobs.DAFTAR.values() if j.status == "selesai"
     )
@@ -1168,7 +1162,7 @@ def _kepala(menu_extra: str = "") -> str:
     item_keluar = (
         "<a href='/logout'>Keluar</a>" if APP_PASSWORD else ""
     )
-    menu = (
+    return (
         "<div class='more-wrap'>"
         "<button id='tombolMore' class='more-btn' type='button' "
         "aria-label='Menu lainnya' aria-haspopup='true' "
@@ -1186,20 +1180,36 @@ def _kepala(menu_extra: str = "") -> str:
         "<div id='latarMenu' class='menu-backdrop'></div>"
         "</div>"
     )
+
+
+def _kepala() -> str:
+    """Topbar lengket (pola .topbar/.brand acuan): merek di kiri + chip
+    status Drive (.srv-chip terhubung / .ro-chip belum). Menu titik-tiga
+    kini di baris sendiri di bawah topbar (lihat _menu_html)."""
+    if drive.terhubung():
+        chip = (
+            "<span class='srv-chip'><i></i>"
+            "<span>Drive terhubung</span></span>"
+        )
+    else:
+        chip = (
+            "<span class='ro-chip'><i class='ro-dot'></i>"
+            "<span class='ro-txt'>Drive belum terhubung</span></span>"
+        )
     return (
         "<header class='topbar'><div class='topbar-in'>"
         "<a class='brand' href='/' aria-label='Beranda'>"
         f"<span class='brand-mark'>{_SVG_UNDUH}</span>"
         "<span class='brand-word'>Tasirin Cloud Download"
         "<small>Unduh ke Google Drive</small></span></a>"
-        f"{chip}{menu}</div></header>"
+        f"{chip}</div></header>"
         f"{_SKRIP_TEMA}"
     )
 
 
 def _tabbar(aktif: str) -> str:
     """Bilah tab bawah (pola .tabbar/.tab acuan): Unduh / File Manager /
-    Galeri. Keluar tinggal di menu titik-tiga topbar (sejak v0.11.0,
+    Galeri. Keluar tinggal di menu titik-tiga (sejak v0.11.0,
     mengikuti acuan yang tabbarnya tiga tab)."""
     return (
         "<nav class='tabbar' aria-label='Utama'>"
@@ -1263,13 +1273,22 @@ _SKRIP_RINGKAS = (
 def halaman(
     judul: str, isi: str, extra_head: str = "", navigasi: str = "",
     fab_sheet: str = "", kelas_wrap: str = "", menu_extra: str = "",
+    menu_oleh_isi: bool = False,
 ) -> HTMLResponse:
     """Bungkus halaman. navigasi: '' (tanpa kepala/tab), 'unduh',
     'files', 'galeri'. fab_sheet: HTML tombol melayang + sheet (khusus
     halaman Unduh). kelas_wrap: kelas tambahan .wrap (galeri memakai
     'gal-wrap' acuan, max-width 1200px). menu_extra: item tambahan di
-    ujung menu titik-tiga topbar (mis. saringan folder Galeri)."""
-    kepala = _kepala(menu_extra) if navigasi else ""
+    ujung menu titik-tiga (mis. saringan folder Galeri). menu_oleh_isi:
+    halaman menyisipkan _menu_html() sendiri di dalam isinya (Beranda:
+    tepat sesudah strip ringkasan, pola acuan), jadi halaman() tidak
+    menyisipkan baris menu lagi."""
+    kepala = _kepala() if navigasi else ""
+    baris_menu = ""
+    if navigasi and not menu_oleh_isi:
+        baris_menu = (
+            f"<div class='menu-row'>{_menu_html(menu_extra)}</div>"
+        )
     tabbar = _tabbar(navigasi) if navigasi else ""
     kelas = f"wrap {kelas_wrap}".strip()
     return HTMLResponse(
@@ -1280,7 +1299,7 @@ def halaman(
         f"initial-scale=1,viewport-fit=cover'>"
         f"<meta name='theme-color' content='#fbfcfe'>{_FAVICON}"
         f"<title>{html.escape(judul)}</title>{GAYA}</head>"
-        f"<body>{_SPRITE_APK}{kepala}<div class='{kelas}'><main>{isi}</main>"
+        f"<body>{_SPRITE_APK}{kepala}<div class='{kelas}'><main>{baris_menu}{isi}</main>"
         f"</div>{fab_sheet}{tabbar}{_SKRIP_MENU_ITEM}{_SKRIP_RINGKAS}</body></html>"
     )
 
@@ -1926,6 +1945,7 @@ async def beranda(request: Request):
     ada_aktif = any(j.status in ("antre", "jalan") for j in daftar)
     if daftar:
         bagian.append(_strip_ringkasan(daftar, saring))
+        bagian.append(f"<div class='menu-row'>{_menu_html()}</div>")
         tampil = [
             j for j in daftar
             if not saring or j.status in _SARING_STATUS[saring]
@@ -1949,6 +1969,7 @@ async def beranda(request: Request):
             "ikut hilang).</p>"
         )
     else:
+        bagian.append(f"<div class='menu-row'>{_menu_html()}</div>")
         bagian.append(
             "<div class='empty'>"
             f"<div class='ico'>{_SVG_KOSONG_UNDUH}</div>"
@@ -1966,6 +1987,7 @@ async def beranda(request: Request):
         "Tasirin Cloud Download", "".join(bagian), refresh,
         navigasi="unduh",
         fab_sheet=_lembar_tambah("".join(opsi), catatan_folder),
+        menu_oleh_isi=True,
     )
 
 
