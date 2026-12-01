@@ -22,8 +22,13 @@ pesan kesalahan aslinya diteruskan ke catatan/error job apa adanya.
 import os
 import re
 import shutil
+import time
 
 _KELAS_EKSTRAKTOR: list | None = None
+
+# Tenggat waktu total satu job video (issue #21) — sama dengan
+# tenggat job unduh URL biasa.
+BATAS_WAKTU_VIDEO = 3 * 3600  # detik
 
 
 class VideoError(Exception):
@@ -131,6 +136,8 @@ def unduh_video(
         # ambil berkas tunggal terbaik maks 1080p.
         format_pilih = "b[height<=1080]/b"
 
+    mulai_unduh = time.monotonic()
+
     def _total_sementara() -> int:
         """Total byte SEMUA berkas di folder job saat ini."""
         total = 0
@@ -147,6 +154,16 @@ def unduh_video(
         return total
 
     def kait(d: dict):
+        # Tenggat waktu TOTAL satu job video (issue #21):
+        # socket_timeout hanya membatasi jeda antar-paket, jadi
+        # server yang menetes pelan bisa menahan job selamanya.
+        # Kait progres terpicu di setiap potongan yang tiba — di
+        # situlah tenggat diperiksa.
+        if time.monotonic() - mulai_unduh > BATAS_WAKTU_VIDEO:
+            raise VideoError(
+                "Unduhan video melewati batas waktu "
+                f"{BATAS_WAKTU_VIDEO // 3600} jam — dihentikan."
+            )
         # Batas ukuran berlaku untuk TOTAL satu job (issue #19):
         # aliran video + audio terpisah dihitung BERSAMA — dulu
         # batas 4 GB berlaku per berkas (max_filesize yt-dlp), jadi

@@ -2,6 +2,11 @@
 
 Semua perubahan penting proyek ini dicatat di berkas ini.
 
+## [0.12.25] - 2026-12-01
+
+### Diperbaiki
+- Job video kini punya tenggat waktu total 3 jam (diperiksa di kait progres yt-dlp): server yang menetes pelan tidak lagi bisa menahan satu slot pekerja tanpa batas — socket_timeout saja hanya membatasi jeda antar-paket, bukan umur total job (issue #21).
+
 ## [0.12.24] - 2026-12-01
 
 ### Diperbaiki
